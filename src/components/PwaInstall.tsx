@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
+import { useStore } from '../context/StoreContext';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -7,6 +8,7 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export function PwaInstall() {
+  const { dict } = useStore();
   const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
   const [hidden, setHidden] = useState(false);
   const [isStandalone, setIsStandalone] = useState(false);
@@ -31,8 +33,8 @@ export function PwaInstall() {
   return (
     <div className="pwa-install">
       <div>
-        <strong>Install Bait Ul Kham</strong>
-        <p>App home screen pe lagao — offline bhi chalay</p>
+        <strong>Install {dict.brand}</strong>
+        <p>{dict.installHint}</p>
       </div>
       <div className="pwa-install-actions">
         <button

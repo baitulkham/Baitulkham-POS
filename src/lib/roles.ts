@@ -1,38 +1,9 @@
-import type { Feature, Role } from './types';
+import type { Feature, SessionUser } from './types';
 
-const ROLE_FEATURES: Record<Role, Feature[]> = {
-  owner: [
-    'dashboard',
-    'sales',
-    'purchases',
-    'inventory',
-    'production',
-    'recipes',
-    'vendors',
-    'customers',
-    'expenses',
-    'users',
-    'products',
-    'reports',
-  ],
-  manager: [
-    'dashboard',
-    'sales',
-    'purchases',
-    'inventory',
-    'production',
-    'recipes',
-    'vendors',
-    'customers',
-    'expenses',
-    'products',
-    'reports',
-  ],
-  salesman: ['dashboard', 'sales', 'customers'],
-};
-
-export function canAccess(role: Role, feature: Feature) {
-  return ROLE_FEATURES[role].includes(feature);
+export function hasPermission(user: SessionUser | null, key: string) {
+  if (!user) return false;
+  if (user.role.isAdmin || user.permissions.includes('*')) return true;
+  return user.permissions.includes(key);
 }
 
 export function pathFeature(pathname: string): Feature | null {
@@ -43,20 +14,32 @@ export function pathFeature(pathname: string): Feature | null {
   if (pathname.startsWith('/production')) return 'production';
   if (pathname.startsWith('/recipes')) return 'recipes';
   if (pathname.startsWith('/vendors')) return 'vendors';
+  if (pathname.startsWith('/accounts')) return 'accounts';
   if (pathname.startsWith('/customers')) return 'customers';
   if (pathname.startsWith('/expenses')) return 'expenses';
   if (pathname.startsWith('/users')) return 'users';
   if (pathname.startsWith('/reports')) return 'reports';
+  if (pathname.startsWith('/closing')) return 'closing';
+  if (pathname.startsWith('/settings')) return 'settings';
   return null;
 }
 
-export function roleLabel(role: Role, easy: boolean) {
-  if (easy) {
-    if (role === 'owner') return 'Owner — مالک';
-    if (role === 'manager') return 'Manager — منیجر';
-    return 'Salesman — سیلزمین';
+export function roleLabel(
+  role: string | { slug?: string; name: string; nameUr?: string },
+  easy: boolean,
+) {
+  if (typeof role !== 'string') {
+    if (easy && role.nameUr) return `${role.name} — ${role.nameUr}`;
+    return role.name;
   }
-  if (role === 'owner') return 'Owner';
+  if (easy) {
+    if (role === 'admin' || role === 'owner') return 'Admin — ایڈمن';
+    if (role === 'manager') return 'Manager — منیجر';
+    if (role === 'salesman') return 'Salesman — سیلزمین';
+    return role;
+  }
+  if (role === 'admin' || role === 'owner') return 'Admin';
   if (role === 'manager') return 'Manager';
-  return 'Salesman';
+  if (role === 'salesman') return 'Salesman';
+  return role;
 }

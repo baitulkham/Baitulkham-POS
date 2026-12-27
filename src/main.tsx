@@ -4,6 +4,12 @@ import { registerSW } from 'virtual:pwa-register'
 import './index.css'
 import App from './App.tsx'
 
+const KEEP_KEYS = new Set(['misk-erp-token', 'misk-erp-lang']);
+for (const key of Object.keys(localStorage)) {
+  if (!KEEP_KEYS.has(key)) localStorage.removeItem(key);
+}
+sessionStorage.clear();
+
 registerSW({
   immediate: true,
   onOfflineReady() {

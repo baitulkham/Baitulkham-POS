@@ -1,18 +1,21 @@
 import { Link, useParams } from 'react-router-dom';
+import { EmptyState, Money, PageHeader } from '../components/ui';
 import { useStore } from '../context/StoreContext';
+import { batchSourceLabel, productTypeLabel, stockDirLabel, stockReasonLabel } from '../lib/labels';
 
 export function ProductDetail() {
   const { id } = useParams();
-  const { dict, state, formatRs } = useStore();
+  const { dict, lang, state, formatRs } = useStore();
   const product = state.products.find((p) => p.id === id);
   const moves = state.stockMoves.filter((m) => m.productId === id);
+  const batches = state.batches.filter((b) => b.productId === id);
 
   if (!product) {
     return (
       <div className="panel">
-        <p>{dict.empty}</p>
+        <EmptyState message={dict.empty} />
         <Link to="/products" className="btn btn-ghost">
-          Back
+          {dict.back}
         </Link>
       </div>
     );
@@ -29,28 +32,36 @@ export function ProductDetail() {
           ← {dict.products}
         </Link>
       </p>
-      <h2 className="page-title">{product.name}</h2>
-      <p className="page-sub">
-        {product.nameUr} · {product.sku}
-      </p>
+      <PageHeader
+        title={lang === 'easy' && product.nameUr ? `${product.nameUr} / ${product.name}` : `${product.name} / ${product.nameUr}`}
+        subtitle={
+          <>
+            <span className="chip">{product.sku}</span>{' '}
+            <span className="chip">{dict.segments[product.segment]}</span>{' '}
+            <span className="chip good">{productTypeLabel(product.type, dict)}</span>
+          </>
+        }
+      />
 
-      <div className="metrics metrics-3 metrics-gap">
-        <div className="metric">
+      <div className="detail-meta">
+        <div className="kpi-card">
           <div className="label">{dict.onHand}</div>
           <div className="value">
             {product.qtyOnHand} {product.unit}
           </div>
         </div>
-        <div className="metric accent">
+        <div className="kpi-card gold">
           <div className="label">{dict.valuation}</div>
-          <div className="value">{formatRs(valuation)}</div>
+          <div className="value">
+            <Money value={formatRs(valuation)} />
+          </div>
         </div>
-        <div className="metric good">
-          <div className="label">Total IN</div>
+        <div className="kpi-card good">
+          <div className="label">{dict.totalIn}</div>
           <div className="value">{inQty}</div>
         </div>
-        <div className="metric warn">
-          <div className="label">Total OUT</div>
+        <div className="kpi-card warn">
+          <div className="label">{dict.totalOut}</div>
           <div className="value">{outQty}</div>
         </div>
       </div>
@@ -66,15 +77,37 @@ export function ProductDetail() {
               </tr>
               <tr>
                 <th>{dict.type}</th>
-                <td>{product.type}</td>
+                <td>{productTypeLabel(product.type, dict)}</td>
               </tr>
               <tr>
                 <th>{dict.salePrice}</th>
-                <td>{product.salePrice ? formatRs(product.salePrice) : '—'}</td>
+                <td>{product.salePrice ? <Money value={formatRs(product.salePrice)} /> : '—'}</td>
+              </tr>
+              <tr>
+                <th>{dict.wholesalePrice}</th>
+                <td>{product.wholesalePrice ? <Money value={formatRs(product.wholesalePrice)} /> : '—'}</td>
+              </tr>
+              <tr>
+                <th>{dict.barcode}</th>
+                <td>{product.barcode || '—'}</td>
+              </tr>
+              <tr>
+                <th>{dict.sizeLabel}</th>
+                <td>{product.sizeLabel || '—'}</td>
+              </tr>
+              <tr>
+                <th>{dict.parentFragrance}</th>
+                <td>
+                  {product.parentId
+                    ? state.products.find((row) => row.id === product.parentId)?.name ?? product.parentId
+                    : '—'}
+                </td>
               </tr>
               <tr>
                 <th>{dict.cost}</th>
-                <td>{formatRs(product.costPrice)}</td>
+                <td>
+                  <Money value={formatRs(product.costPrice)} />
+                </td>
               </tr>
               <tr>
                 <th>{dict.lowAt}</th>
@@ -87,36 +120,30 @@ export function ProductDetail() {
         </section>
 
         <section className="panel">
-          <h3>{dict.stockMoves}</h3>
-          {moves.length === 0 ? (
-            <p className="empty">{dict.empty}</p>
+          <h3>{dict.batches}</h3>
+          {batches.length === 0 ? (
+            <EmptyState message={dict.empty} />
           ) : (
             <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
-                    <th>When</th>
-                    <th>Dir</th>
+                    <th>{dict.date}</th>
+                    <th>{dict.source}</th>
                     <th>{dict.qty}</th>
-                    <th>Reason</th>
-                    <th>Ref</th>
+                    <th>{dict.cost}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {moves.map((m) => (
-                    <tr key={m.id}>
-                      <td>{new Date(m.date).toLocaleString('en-PK')}</td>
+                  {batches.map((b) => (
+                    <tr key={b.id}>
+                      <td>{new Date(b.receivedAt).toLocaleString('en-PK')}</td>
+                      <td>{state.vendors.find((v) => v.id === b.vendorId)?.name ?? batchSourceLabel(b.source, dict)}</td>
                       <td>
-                        <span className={`chip ${m.direction === 'IN' ? 'good' : 'warn'}`}>
-                          {m.direction}
-                        </span>
+                        {b.qtyRemaining} / {b.qtyReceived}
                       </td>
                       <td>
-                        {m.qty} {product.unit}
-                      </td>
-                      <td>{m.reason}</td>
-                      <td>
-                        <small style={{ color: 'var(--muted)' }}>{m.refId}</small>
+                        <Money value={formatRs(b.unitCost)} />
                       </td>
                     </tr>
                   ))}
@@ -126,6 +153,46 @@ export function ProductDetail() {
           )}
         </section>
       </div>
+
+      <section className="panel" style={{ marginTop: '1rem' }}>
+        <h3>{dict.stockMoves}</h3>
+        {moves.length === 0 ? (
+          <EmptyState message={dict.empty} />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>{dict.when}</th>
+                  <th>{dict.dir}</th>
+                  <th>{dict.qty}</th>
+                  <th>{dict.reason}</th>
+                  <th>Ref</th>
+                </tr>
+              </thead>
+              <tbody>
+                {moves.map((m) => (
+                  <tr key={m.id}>
+                    <td>{new Date(m.date).toLocaleString('en-PK')}</td>
+                    <td>
+                      <span className={`chip ${m.direction === 'IN' ? 'good' : 'warn'}`}>
+                        {stockDirLabel(m.direction, dict)}
+                      </span>
+                    </td>
+                    <td>
+                      {m.qty} {product.unit}
+                    </td>
+                    <td>{stockReasonLabel(m.reason, dict)}</td>
+                    <td>
+                      <small style={{ color: 'var(--muted)' }}>{m.refId}</small>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

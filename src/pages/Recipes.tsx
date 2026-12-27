@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Toast } from '../components/Toast';
+import { ConfirmDialog, EmptyState, Field, Modal, Money, PageHeader } from '../components/ui';
 import { useStore } from '../context/StoreContext';
+import { productLabel } from '../lib/labels';
 import type { Recipe, RecipeIngredient } from '../lib/types';
 
 type DraftIng = RecipeIngredient & { key: string };
@@ -19,13 +21,17 @@ const blank = (finishedId: string): {
 });
 
 export function Recipes() {
-  const { dict, state, upsertRecipe, deleteRecipe } = useStore();
+  const { dict, lang, state, formatRs, upsertRecipe, deleteRecipe } = useStore();
   const finished = state.products.filter((p) => p.type === 'FINISHED');
   const raws = state.products.filter((p) => p.type === 'RAW_MATERIAL');
   const [form, setForm] = useState(() => blank(finished[0]?.id ?? ''));
   const [editId, setEditId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [confirmSave, setConfirmSave] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const startEdit = (r: Recipe) => {
     setEditId(r.id);
@@ -41,82 +47,171 @@ export function Recipes() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const ingredients = form.ingredients.filter((i) => i.productId && i.qtyPerUnit > 0);
+    if (busy || !form.name.trim() || !form.finishedProductId || !ingredients.length) return;
+    setConfirmSave(true);
+  };
+
+  const saveRecipe = async () => {
+    if (busy) return;
+    const ingredients = form.ingredients.filter((i) => i.productId && i.qtyPerUnit > 0);
     if (!form.name.trim() || !form.finishedProductId || !ingredients.length) return;
-    upsertRecipe(
-      {
-        name: form.name,
-        nameUr: form.nameUr,
-        finishedProductId: form.finishedProductId,
-        ingredients: ingredients.map(({ productId, qtyPerUnit }) => ({ productId, qtyPerUnit })),
-      },
-      editId ?? undefined,
-    );
-    setToast(dict.successSaved);
-    setForm(blank(finished[0]?.id ?? ''));
-    setEditId(null);
-    setShowForm(false);
+    setBusy(true);
+    try {
+      await upsertRecipe(
+        {
+          name: form.name,
+          nameUr: form.nameUr,
+          finishedProductId: form.finishedProductId,
+          ingredients: ingredients.map(({ productId, qtyPerUnit }) => ({ productId, qtyPerUnit })),
+        },
+        editId ?? undefined,
+      );
+      setToast(dict.successSaved);
+      setForm(blank(finished[0]?.id ?? ''));
+      setEditId(null);
+      setShowForm(false);
+      setConfirmSave(false);
+    } catch (err) {
+      setToast(err instanceof Error ? err.message : dict.apiError);
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
     <div>
-      <div className="topbar" style={{ marginBottom: '0.75rem', padding: 0 }}>
-        <div>
-          <h2 className="page-title">{dict.recipes}</h2>
-          <p className="page-sub">{dict.tipProd}</p>
-        </div>
-        <button
-          type="button"
-          className="btn btn-primary"
-          onClick={() => {
-            setShowForm(true);
-            setEditId(null);
-            setForm(blank(finished[0]?.id ?? ''));
-          }}
-        >
-          {dict.add}
-        </button>
-      </div>
+      <PageHeader
+        title={dict.recipes}
+        subtitle={dict.recipesSub}
+        actions={
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              setShowForm(true);
+              setEditId(null);
+              setForm(blank(finished[0]?.id ?? ''));
+            }}
+          >
+            {dict.add}
+          </button>
+        }
+      />
 
-      {showForm ? (
-        <form className="panel form-grid" style={{ marginBottom: '1rem' }} onSubmit={submit}>
-          <h3>{editId ? dict.edit : dict.add}</h3>
+      <section className="panel">
+        {state.recipes.length === 0 ? (
+          <EmptyState message={dict.empty} />
+        ) : (
+          <div className="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>{dict.recipe}</th>
+                  <th>{dict.finishedGood}</th>
+                  <th>{dict.ingredients}</th>
+                  <th>{dict.unitCost}</th>
+                  <th>{dict.status}</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {state.recipes.map((r) => {
+                  const fin = state.products.find((p) => p.id === r.finishedProductId);
+                  const unitCost = r.ingredients.reduce((sum, i) => {
+                    const raw = state.products.find((p) => p.id === i.productId);
+                    return sum + i.qtyPerUnit * (raw?.costPrice ?? 0);
+                  }, 0);
+                  const used = state.productionRuns.some((run) => run.recipeId === r.id);
+                  return (
+                    <tr key={r.id}>
+                      <td>
+                        <div style={{ fontWeight: 600 }}>{r.name}</div>
+                        <small style={{ color: 'var(--muted)' }}>{r.nameUr}</small>
+                      </td>
+                      <td>{productLabel(fin, lang, '—')}</td>
+                      <td>
+                        {r.ingredients.map((i) => {
+                          const raw = state.products.find((p) => p.id === i.productId);
+                          return (
+                            <div key={i.productId}>
+                              <small>
+                                {productLabel(raw, lang, i.productId)}: {i.qtyPerUnit} {raw?.unit}
+                              </small>
+                            </div>
+                          );
+                        })}
+                      </td>
+                      <td>
+                        <Money value={formatRs(Math.round(unitCost))} />
+                      </td>
+                      <td>
+                        <span className={`chip ${used ? 'good' : ''}`}>
+                          {used ? dict.usedInProduction : dict.draft}
+                        </span>
+                      </td>
+                      <td style={{ display: 'flex', gap: '0.35rem' }}>
+                        <button type="button" className="btn btn-ghost" onClick={() => startEdit(r)}>
+                          {dict.edit}
+                        </button>
+                        <button type="button" className="btn btn-danger-soft" onClick={() => setDeleteId(r.id)}>
+                          {dict.delete}
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <Modal
+        open={showForm}
+        title={editId ? dict.edit : dict.add}
+        onClose={() => {
+          if (busy) return;
+          setShowForm(false);
+          setEditId(null);
+        }}
+        wide
+        footer={
+          <>
+            <button type="button" className="btn btn-ghost" onClick={() => setShowForm(false)} disabled={busy}>
+              {dict.cancel}
+            </button>
+            <button type="submit" form="recipe-form" className="btn btn-primary" disabled={busy}>
+              {busy ? dict.loading : dict.save}
+            </button>
+          </>
+        }
+      >
+        <form id="recipe-form" className="form-grid" onSubmit={submit}>
           <div className="form-2col">
-            <div className="field">
-              <label>{dict.name}</label>
-              <input
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                required
-              />
-            </div>
-            <div className="field">
-              <label>{dict.nameUr}</label>
-              <input
-                value={form.nameUr}
-                onChange={(e) => setForm({ ...form, nameUr: e.target.value })}
-              />
-            </div>
-            <div className="field">
-              <label>{dict.finishedGood}</label>
+            <Field label={dict.name}>
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
+            </Field>
+            <Field label={dict.nameUr}>
+              <input value={form.nameUr} onChange={(e) => setForm({ ...form, nameUr: e.target.value })} />
+            </Field>
+            <Field label={dict.finishedGood}>
               <select
                 value={form.finishedProductId}
                 onChange={(e) => setForm({ ...form, finishedProductId: e.target.value })}
               >
                 {finished.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name}
+                    {productLabel(p, lang)}
                   </option>
                 ))}
               </select>
-            </div>
+            </Field>
           </div>
-
           <div className="line-builder">
             <strong>{dict.ingredients}</strong>
             {form.ingredients.map((ing) => (
               <div className="line-row line-row-recipe" key={ing.key}>
-                <div className="field">
-                  <label>Raw</label>
+                <Field label={dict.item}>
                   <select
                     value={ing.productId}
                     onChange={(e) =>
@@ -131,13 +226,12 @@ export function Recipes() {
                     <option value="">—</option>
                     {raws.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name} ({p.unit})
+                        {productLabel(p, lang)} ({p.unit})
                       </option>
                     ))}
                   </select>
-                </div>
-                <div className="field">
-                  <label>Per unit</label>
+                </Field>
+                <Field label={dict.qty}>
                   <input
                     type="number"
                     min={0.01}
@@ -147,14 +241,12 @@ export function Recipes() {
                       setForm({
                         ...form,
                         ingredients: form.ingredients.map((x) =>
-                          x.key === ing.key
-                            ? { ...x, qtyPerUnit: Number(e.target.value) }
-                            : x,
+                          x.key === ing.key ? { ...x, qtyPerUnit: Number(e.target.value) } : x,
                         ),
                       })
                     }
                   />
-                </div>
+                </Field>
                 <button
                   type="button"
                   className="btn btn-danger-soft"
@@ -176,98 +268,52 @@ export function Recipes() {
               onClick={() =>
                 setForm({
                   ...form,
-                  ingredients: [
-                    ...form.ingredients,
-                    { key: String(Date.now()), productId: '', qtyPerUnit: 1 },
-                  ],
+                  ingredients: [...form.ingredients, { key: String(Date.now()), productId: '', qtyPerUnit: 1 }],
                 })
               }
             >
-              <Plus size={16} /> Add ingredient
-            </button>
-          </div>
-
-          <div style={{ display: 'flex', gap: '0.5rem' }}>
-            <button type="submit" className="btn btn-primary">
-              {dict.save}
-            </button>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              onClick={() => {
-                setShowForm(false);
-                setEditId(null);
-              }}
-            >
-              {dict.cancel}
+              <Plus size={16} /> {dict.addIngredient}
             </button>
           </div>
         </form>
-      ) : null}
+      </Modal>
 
-      <section className="panel">
-        {state.recipes.length === 0 ? (
-          <p className="empty">{dict.empty}</p>
-        ) : (
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>{dict.recipe}</th>
-                  <th>{dict.finishedGood}</th>
-                  <th>{dict.ingredients}</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {state.recipes.map((r) => {
-                  const fin = state.products.find((p) => p.id === r.finishedProductId);
-                  return (
-                    <tr key={r.id}>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{r.name}</div>
-                        <small style={{ color: 'var(--muted)' }}>{r.nameUr}</small>
-                      </td>
-                      <td>{fin?.name}</td>
-                      <td>
-                        {r.ingredients.map((i) => {
-                          const raw = state.products.find((p) => p.id === i.productId);
-                          return (
-                            <div key={i.productId}>
-                              <small>
-                                {raw?.name}: {i.qtyPerUnit} {raw?.unit}
-                              </small>
-                            </div>
-                          );
-                        })}
-                      </td>
-                      <td style={{ display: 'flex', gap: '0.35rem' }}>
-                        <button
-                          type="button"
-                          className="btn btn-ghost"
-                          onClick={() => startEdit(r)}
-                        >
-                          {dict.edit}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-danger-soft"
-                          onClick={() => {
-                            const res = deleteRecipe(r.id);
-                            setToast(res.ok ? dict.successDeleted : res.error);
-                          }}
-                        >
-                          {dict.delete}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <ConfirmDialog
+        open={confirmSave}
+        title={dict.confirmSaveTitle}
+        body={dict.confirmSaveBody}
+        confirmLabel={dict.confirm}
+        cancelLabel={dict.cancel}
+        busyLabel={dict.loading}
+        busy={busy}
+        onCancel={() => {
+          if (!busy) setConfirmSave(false);
+        }}
+        onConfirm={() => void saveRecipe()}
+      />
+      <ConfirmDialog
+        open={Boolean(deleteId)}
+        title={dict.confirmDeleteTitle}
+        body={dict.confirmDeleteBody}
+        confirmLabel={dict.delete}
+        cancelLabel={dict.cancel}
+        busyLabel={dict.loading}
+        danger
+        busy={deleteBusy}
+        onCancel={() => {
+          if (!deleteBusy) setDeleteId(null);
+        }}
+        onConfirm={() => {
+          if (!deleteId || deleteBusy) return;
+          setDeleteBusy(true);
+          void deleteRecipe(deleteId)
+            .then((res) => {
+              setToast(res.ok ? dict.successDeleted : res.error);
+              setDeleteId(null);
+            })
+            .finally(() => setDeleteBusy(false));
+        }}
+      />
       <Toast message={toast} onClose={() => setToast(null)} />
     </div>
   );

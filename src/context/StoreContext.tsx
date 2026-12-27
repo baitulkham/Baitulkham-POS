@@ -2,38 +2,80 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
 import {
-  formatRs,
-  isSameDay,
-  loadSessionUserId,
-  loadState,
-  resetState,
-  resolveSessionUser,
-  saveSessionUserId,
-  saveState,
-  uid,
-} from '../lib/db';
-import { canAccess } from '../lib/roles';
+  ApiError,
+  createAccountRequest,
+  createCustomerRequest,
+  adjustStockRequest,
+  createExpenseRequest,
+  createProductRequest,
+  createPurchaseRequest,
+  createRecipeRequest,
+  createRole,
+  createSaleRequest,
+  exchangeSaleRequest,
+  createUser,
+  createVendorRequest,
+  deleteAccountRequest,
+  depositAccountRequest,
+  drawAccountRequest,
+  transferAccountRequest,
+  saveSettingsRequest,
+  deleteCustomerRequest,
+  deleteProductRequest,
+  deleteRecipeRequest,
+  deleteVendorRequest,
+  emptyShopState,
+  fetchBootstrap,
+  fetchMe,
+  fetchPermissions,
+  fetchRoles,
+  fetchUsers,
+  loadToken,
+  loginRequest,
+  logoutRequest,
+  mergeBootstrap,
+  payCustomerRequest,
+  payVendorRequest,
+  removeRole,
+  removeUser,
+  returnPurchaseRequest,
+  returnSaleRequest,
+  runProductionRequest,
+  saveToken,
+  updateAccountRequest,
+  updateCustomerRequest,
+  updateProductRequest,
+  updateRecipeRequest,
+  updateRole,
+  updateUser,
+  updateVendorRequest,
+} from '../lib/api';
+import { formatRs, isSameDay } from '../lib/db';
+import { subscribeShopChanges } from '../lib/realtime';
+import { hasPermission } from '../lib/roles';
 import type {
+  AccessPermission,
+  AccessRole,
+  AccessUser,
+  AccountInput,
   AppState,
   CustomerInput,
   Expense,
-  Feature,
   Lang,
   ProductInput,
-  ProductionRun,
-  Purchase,
   PurchaseLine,
   RecipeInput,
   Sale,
   SaleLine,
   Segment,
-  ShopUser,
-  StockMove,
+  SessionUser,
+  ShopSettings,
   UserInput,
   VendorInput,
 } from '../lib/types';
@@ -44,39 +86,104 @@ interface StoreCtx {
   lang: Lang;
   setLang: (l: Lang) => void;
   dict: Dict;
-  currentUser: ShopUser | null;
-  login: (userId: string, pin: string) => { ok: true } | { ok: false; error: string };
-  logout: () => void;
-  can: (feature: Feature) => boolean;
+  currentUser: SessionUser | null;
+  authReady: boolean;
+  shopReady: boolean;
+  login: (userId: string, pin: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  logout: () => Promise<void>;
+  can: (feature: string) => boolean;
+  accessUsers: AccessUser[];
+  accessRoles: AccessRole[];
+  accessPermissions: AccessPermission[];
+  refreshAccess: () => Promise<void>;
+  refreshShop: () => Promise<void>;
   createSale: (input: {
     customerId: string | null;
     customerName: string;
+    accountId?: string;
     lines: SaleLine[];
     paid: number;
+    discount?: number;
+    payments?: { accountId: string; amount: number }[];
+    wholesale?: boolean;
     note: string;
-  }) => void;
+  }) => Promise<Sale>;
   createPurchase: (input: {
     vendorId: string;
+    accountId?: string;
     lines: PurchaseLine[];
     paid: number;
     note: string;
-  }) => void;
-  createExpense: (input: Omit<Expense, 'id' | 'date'> & { date?: string }) => void;
+  }) => Promise<void>;
+  returnPurchase: (
+    id: string,
+    input: {
+      lines: { productId: string; qty: number }[];
+      refundCash: boolean;
+      accountId?: string;
+      note?: string;
+    },
+  ) => Promise<void>;
+  returnSale: (
+    id: string,
+    input: {
+      lines: { productId: string; qty: number }[];
+      refundCash: boolean;
+      accountId?: string;
+      note?: string;
+    },
+  ) => Promise<void>;
+  exchangeSale: (
+    id: string,
+    input: {
+      returnLines: { productId: string; qty: number }[];
+      newLines: SaleLine[];
+      paid: number;
+      refundCash: boolean;
+      accountId?: string;
+      note?: string;
+    },
+  ) => Promise<void>;
+  payVendor: (id: string, input: { amount: number; accountId?: string; note?: string }) => Promise<void>;
+  payCustomer: (id: string, input: { amount: number; accountId?: string; note?: string }) => Promise<void>;
+  createExpense: (input: Omit<Expense, 'id' | 'date'> & { date?: string }) => Promise<void>;
   runProduction: (
     recipeId: string,
     qtyProduced: number,
-  ) => { ok: true } | { ok: false; error: string };
-  upsertProduct: (input: ProductInput, id?: string) => void;
-  deleteProduct: (id: string) => { ok: true } | { ok: false; error: string };
-  upsertVendor: (input: VendorInput, id?: string) => void;
-  deleteVendor: (id: string) => { ok: true } | { ok: false; error: string };
-  upsertCustomer: (input: CustomerInput, id?: string) => void;
-  deleteCustomer: (id: string) => { ok: true } | { ok: false; error: string };
-  upsertRecipe: (input: RecipeInput, id?: string) => void;
-  deleteRecipe: (id: string) => { ok: true } | { ok: false; error: string };
-  upsertUser: (input: UserInput, id?: string) => { ok: true } | { ok: false; error: string };
-  deleteUser: (id: string) => { ok: true } | { ok: false; error: string };
-  resetDemo: () => void;
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  upsertProduct: (input: ProductInput, id?: string) => Promise<void>;
+  deleteProduct: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  upsertVendor: (input: VendorInput, id?: string) => Promise<void>;
+  deleteVendor: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  upsertAccount: (input: AccountInput, id?: string) => Promise<void>;
+  depositAccount: (id: string, input: { amount: number; note?: string }) => Promise<void>;
+  transferAccount: (input: {
+    fromAccountId: string;
+    toAccountId: string;
+    amount: number;
+    note?: string;
+  }) => Promise<void>;
+  drawAccount: (id: string, input: { amount: number; note?: string }) => Promise<void>;
+  saveSettings: (input: ShopSettings) => Promise<void>;
+  adjustStock: (input: {
+    productId: string;
+    direction: 'IN' | 'OUT';
+    qty: number;
+    reason: 'DAMAGED' | 'EXPIRED' | 'LOST' | 'COUNT';
+    note?: string;
+  }) => Promise<void>;
+  deleteAccount: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  upsertCustomer: (input: CustomerInput, id?: string) => Promise<void>;
+  deleteCustomer: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  upsertRecipe: (input: RecipeInput, id?: string) => Promise<void>;
+  deleteRecipe: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  upsertUser: (input: UserInput, id?: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  deleteUser: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
+  upsertRole: (
+    input: { name: string; nameUr: string; permissionKeys: string[] },
+    id?: string,
+  ) => Promise<{ ok: true } | { ok: false; error: string }>;
+  deleteRole: (id: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   metrics: {
     todaySales: number;
     todaySalesCount: number;
@@ -84,13 +191,19 @@ interface StoreCtx {
     todayCredit: number;
     todayExpense: number;
     todayGrossHint: number;
+    todayProfit: number;
     inventoryValue: number;
     vendorPayable: number;
     customerReceivable: number;
+    accountBalance: number;
     bySegment: { segment: Segment; value: number; qtyItems: number }[];
     lowStock: AppState['products'];
     myTodaySales: number;
     myTodayCount: number;
+    last7: { day: string; total: number }[];
+    topProducts: { id: string; name: string; nameUr: string; qty: number; total: number }[];
+    paymentMethods: { id: string; name: string; nameUr: string; total: number }[];
+    todayExpenses: { id: string; category: string; amount: number; note: string }[];
   };
   formatRs: typeof formatRs;
 }
@@ -98,465 +211,343 @@ interface StoreCtx {
 const Ctx = createContext<StoreCtx | null>(null);
 const LANG_KEY = 'misk-erp-lang';
 
-function persist(next: AppState) {
-  saveState(next);
-  return next;
+function errMsg(err: unknown, fallback: string) {
+  return err instanceof ApiError ? err.message : fallback;
 }
 
 export function StoreProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>(() => loadState());
-  const [sessionUserId, setSessionUserId] = useState<string | null>(() => loadSessionUserId());
+  const [state, setState] = useState<AppState>(() => emptyShopState());
+  const [currentUser, setCurrentUser] = useState<SessionUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [shopReady, setShopReady] = useState(false);
+  const [accessUsers, setAccessUsers] = useState<AccessUser[]>([]);
+  const [accessRoles, setAccessRoles] = useState<AccessRole[]>([]);
+  const [accessPermissions, setAccessPermissions] = useState<AccessPermission[]>([]);
   const [lang, setLangState] = useState<Lang>(() => {
     const saved = localStorage.getItem(LANG_KEY);
     return saved === 'en' ? 'en' : 'easy';
   });
-
-  const currentUser = useMemo(
-    () => resolveSessionUser(state.users, sessionUserId),
-    [state.users, sessionUserId],
-  );
 
   const setLang = (l: Lang) => {
     localStorage.setItem(LANG_KEY, l);
     setLangState(l);
   };
 
+  useEffect(() => {
+    const rtl = lang === 'easy';
+    document.documentElement.dir = rtl ? 'rtl' : 'ltr';
+    document.documentElement.lang = rtl ? 'ur' : 'en';
+  }, [lang]);
+
   const dict = t(lang);
 
-  const login: StoreCtx['login'] = useCallback(
-    (userId, pin) => {
-      const user = state.users.find((u) => u.id === userId);
-      if (!user || !user.active) return { ok: false, error: 'User not found' };
-      if (user.pin !== pin) return { ok: false, error: 'Wrong PIN' };
-      saveSessionUserId(user.id);
-      setSessionUserId(user.id);
-      return { ok: true };
-    },
-    [state.users],
-  );
+  const refreshShop = useCallback(async () => {
+    if (!loadToken()) return;
+    const data = await fetchBootstrap();
+    setState(mergeBootstrap(data));
+    setShopReady(true);
+  }, []);
 
-  const logout = useCallback(() => {
-    saveSessionUserId(null);
-    setSessionUserId(null);
+  useEffect(() => {
+    let cancelled = false;
+    const token = loadToken();
+    if (!token) {
+      setAuthReady(true);
+      setShopReady(true);
+      return;
+    }
+    fetchMe()
+      .then(async (user) => {
+        if (cancelled) return;
+        setCurrentUser(user);
+        await refreshShop();
+      })
+      .catch(() => {
+        saveToken(null);
+        if (!cancelled) setCurrentUser(null);
+      })
+      .finally(() => {
+        if (!cancelled) setAuthReady(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshShop]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    return subscribeShopChanges(() => {
+      void refreshShop().catch(() => undefined);
+    });
+  }, [currentUser, refreshShop]);
+
+  const login: StoreCtx['login'] = useCallback(async (userId, pin) => {
+    try {
+      const result = await loginRequest(userId, pin);
+      saveToken(result.token);
+      setShopReady(false);
+      setCurrentUser(result.user);
+      await refreshShop();
+      return { ok: true };
+    } catch (err) {
+      setShopReady(true);
+      return { ok: false, error: errMsg(err, 'Login failed') };
+    }
+  }, [refreshShop]);
+
+  const logout = useCallback(async () => {
+    try {
+      if (loadToken()) await logoutRequest();
+    } catch {
+      // Clear the local session even if the API call fails.
+    }
+    saveToken(null);
+    setCurrentUser(null);
+    setShopReady(false);
+    setState(emptyShopState());
+    setAccessUsers([]);
+    setAccessRoles([]);
+    setAccessPermissions([]);
   }, []);
 
   const can = useCallback(
-    (feature: Feature) => {
-      if (!currentUser) return false;
-      return canAccess(currentUser.role, feature);
-    },
+    (feature: string) => hasPermission(currentUser, feature),
     [currentUser],
   );
 
-  const createSale: StoreCtx['createSale'] = useCallback(
-    (input) => {
-      setState((prev) => {
-        const total = input.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
-        const sale: Sale = {
-          id: uid('sale'),
-          date: new Date().toISOString(),
-          customerId: input.customerId,
-          customerName: input.customerName,
-          lines: input.lines,
-          total,
-          paid: input.paid,
-          note: input.note,
-          soldByUserId: resolveSessionUser(prev.users, loadSessionUserId())?.id ?? null,
-        };
-
-        const products = prev.products.map((p) => {
-          const line = input.lines.find((l) => l.productId === p.id);
-          if (!line) return p;
-          return { ...p, qtyOnHand: Math.max(0, p.qtyOnHand - line.qty) };
-        });
-
-        const credit = Math.max(0, total - input.paid);
-        const customers = prev.customers.map((c) => {
-          if (!input.customerId || c.id !== input.customerId) return c;
-          return { ...c, balance: c.balance + credit };
-        });
-
-        const moves: StockMove[] = input.lines.map((l) => ({
-          id: uid('mv'),
-          date: sale.date,
-          productId: l.productId,
-          direction: 'OUT',
-          qty: l.qty,
-          reason: 'SALE',
-          refId: sale.id,
-        }));
-
-        return persist({
-          ...prev,
-          products,
-          customers,
-          sales: [sale, ...prev.sales],
-          stockMoves: [...moves, ...prev.stockMoves],
-        });
-      });
-    },
-    [],
-  );
-
-  const createPurchase: StoreCtx['createPurchase'] = useCallback((input) => {
-    setState((prev) => {
-      const total = input.lines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
-      const purchase: Purchase = {
-        id: uid('pur'),
-        date: new Date().toISOString(),
-        vendorId: input.vendorId,
-        lines: input.lines,
-        total,
-        paid: input.paid,
-        note: input.note,
-      };
-
-      const products = prev.products.map((p) => {
-        const line = input.lines.find((l) => l.productId === p.id);
-        if (!line) return p;
-        const newQty = p.qtyOnHand + line.qty;
-        const newCost =
-          p.qtyOnHand + line.qty > 0
-            ? (p.costPrice * p.qtyOnHand + line.unitPrice * line.qty) / newQty
-            : line.unitPrice;
-        return { ...p, qtyOnHand: newQty, costPrice: Math.round(newCost) };
-      });
-
-      const credit = Math.max(0, total - input.paid);
-      const vendors = prev.vendors.map((v) => {
-        if (v.id !== input.vendorId) return v;
-        return { ...v, balance: v.balance + credit };
-      });
-
-      const moves: StockMove[] = input.lines.map((l) => ({
-        id: uid('mv'),
-        date: purchase.date,
-        productId: l.productId,
-        direction: 'IN',
-        qty: l.qty,
-        reason: 'PURCHASE',
-        refId: purchase.id,
-      }));
-
-      return persist({
-        ...prev,
-        products,
-        vendors,
-        purchases: [purchase, ...prev.purchases],
-        stockMoves: [...moves, ...prev.stockMoves],
-      });
-    });
-  }, []);
-
-  const createExpense: StoreCtx['createExpense'] = useCallback((input) => {
-    setState((prev) => {
-      const expense: Expense = {
-        id: uid('exp'),
-        date: input.date ?? new Date().toISOString(),
-        category: input.category,
-        amount: input.amount,
-        note: input.note,
-      };
-      return persist({ ...prev, expenses: [expense, ...prev.expenses] });
-    });
-  }, []);
-
-  const runProduction: StoreCtx['runProduction'] = useCallback((recipeId, qtyProduced) => {
-    let result: { ok: true } | { ok: false; error: string } = { ok: true };
-
-    setState((prev) => {
-      const recipe = prev.recipes.find((r) => r.id === recipeId);
-      if (!recipe) {
-        result = { ok: false, error: 'Recipe not found' };
-        return prev;
-      }
-
-      for (const ing of recipe.ingredients) {
-        const raw = prev.products.find((p) => p.id === ing.productId);
-        const need = ing.qtyPerUnit * qtyProduced;
-        if (!raw || raw.qtyOnHand < need) {
-          result = {
-            ok: false,
-            error: `${raw?.name ?? ing.productId}: need ${need}, have ${raw?.qtyOnHand ?? 0}`,
-          };
-          return prev;
-        }
-      }
-
-      let totalRawCost = 0;
-      for (const ing of recipe.ingredients) {
-        const raw = prev.products.find((p) => p.id === ing.productId)!;
-        totalRawCost += ing.qtyPerUnit * qtyProduced * raw.costPrice;
-      }
-      const unitCost = Math.round(totalRawCost / qtyProduced);
-
-      const productsFinal = prev.products.map((p) => {
-        const ing = recipe.ingredients.find((i) => i.productId === p.id);
-        if (ing) {
-          return { ...p, qtyOnHand: p.qtyOnHand - ing.qtyPerUnit * qtyProduced };
-        }
-        if (p.id === recipe.finishedProductId) {
-          const newQty = p.qtyOnHand + qtyProduced;
-          const blended =
-            newQty > 0
-              ? Math.round((p.costPrice * p.qtyOnHand + unitCost * qtyProduced) / newQty)
-              : unitCost;
-          return { ...p, qtyOnHand: newQty, costPrice: blended };
-        }
-        return p;
-      });
-
-      const run: ProductionRun = {
-        id: uid('prd'),
-        date: new Date().toISOString(),
-        recipeId,
-        qtyProduced,
-        totalRawCost,
-      };
-
-      const moves: StockMove[] = [
-        ...recipe.ingredients.map((ing) => ({
-          id: uid('mv'),
-          date: run.date,
-          productId: ing.productId,
-          direction: 'OUT' as const,
-          qty: ing.qtyPerUnit * qtyProduced,
-          reason: 'PRODUCTION' as const,
-          refId: run.id,
-        })),
-        {
-          id: uid('mv'),
-          date: run.date,
-          productId: recipe.finishedProductId,
-          direction: 'IN',
-          qty: qtyProduced,
-          reason: 'PRODUCTION',
-          refId: run.id,
-        },
-      ];
-
-      return persist({
-        ...prev,
-        products: productsFinal,
-        productionRuns: [run, ...prev.productionRuns],
-        stockMoves: [...moves, ...prev.stockMoves],
-      });
-    });
-
-    return result;
-  }, []);
-
-  const upsertProduct: StoreCtx['upsertProduct'] = useCallback((input, id) => {
-    setState((prev) => {
-      if (id) {
-        return persist({
-          ...prev,
-          products: prev.products.map((p) => (p.id === id ? { ...p, ...input, id } : p)),
-        });
-      }
-      return persist({
-        ...prev,
-        products: [{ ...input, id: uid('p') }, ...prev.products],
-      });
-    });
-  }, []);
-
-  const deleteProduct: StoreCtx['deleteProduct'] = useCallback((id) => {
-    let result: { ok: true } | { ok: false; error: string } = { ok: true };
-    setState((prev) => {
-      const usedRecipe = prev.recipes.some(
-        (r) => r.finishedProductId === id || r.ingredients.some((i) => i.productId === id),
-      );
-      if (usedRecipe) {
-        result = { ok: false, error: 'Product used in a recipe' };
-        return prev;
-      }
-      return persist({ ...prev, products: prev.products.filter((p) => p.id !== id) });
-    });
-    return result;
-  }, []);
-
-  const upsertVendor: StoreCtx['upsertVendor'] = useCallback((input, id) => {
-    setState((prev) => {
-      if (id) {
-        return persist({
-          ...prev,
-          vendors: prev.vendors.map((v) =>
-            v.id === id
-              ? {
-                  ...v,
-                  name: input.name,
-                  phone: input.phone,
-                  city: input.city,
-                  balance: input.balance ?? v.balance,
-                }
-              : v,
-          ),
-        });
-      }
-      return persist({
-        ...prev,
-        vendors: [
-          {
-            id: uid('v'),
-            name: input.name,
-            phone: input.phone,
-            city: input.city,
-            balance: input.balance ?? 0,
-          },
-          ...prev.vendors,
-        ],
-      });
-    });
-  }, []);
-
-  const deleteVendor: StoreCtx['deleteVendor'] = useCallback((id) => {
-    let result: { ok: true } | { ok: false; error: string } = { ok: true };
-    setState((prev) => {
-      if (prev.purchases.some((p) => p.vendorId === id)) {
-        result = { ok: false, error: 'Vendor has purchases' };
-        return prev;
-      }
-      return persist({ ...prev, vendors: prev.vendors.filter((v) => v.id !== id) });
-    });
-    return result;
-  }, []);
-
-  const upsertCustomer: StoreCtx['upsertCustomer'] = useCallback((input, id) => {
-    setState((prev) => {
-      if (id) {
-        return persist({
-          ...prev,
-          customers: prev.customers.map((c) =>
-            c.id === id
-              ? {
-                  ...c,
-                  name: input.name,
-                  phone: input.phone,
-                  balance: input.balance ?? c.balance,
-                }
-              : c,
-          ),
-        });
-      }
-      return persist({
-        ...prev,
-        customers: [
-          {
-            id: uid('c'),
-            name: input.name,
-            phone: input.phone,
-            balance: input.balance ?? 0,
-          },
-          ...prev.customers,
-        ],
-      });
-    });
-  }, []);
-
-  const deleteCustomer: StoreCtx['deleteCustomer'] = useCallback((id) => {
-    let result: { ok: true } | { ok: false; error: string } = { ok: true };
-    setState((prev) => {
-      if (id === 'c1') {
-        result = { ok: false, error: 'Walk-in cannot be deleted' };
-        return prev;
-      }
-      if (prev.sales.some((s) => s.customerId === id)) {
-        result = { ok: false, error: 'Customer has sales' };
-        return prev;
-      }
-      return persist({ ...prev, customers: prev.customers.filter((c) => c.id !== id) });
-    });
-    return result;
-  }, []);
-
-  const upsertRecipe: StoreCtx['upsertRecipe'] = useCallback((input, id) => {
-    setState((prev) => {
-      if (id) {
-        return persist({
-          ...prev,
-          recipes: prev.recipes.map((r) => (r.id === id ? { ...input, id } : r)),
-        });
-      }
-      return persist({
-        ...prev,
-        recipes: [{ ...input, id: uid('r') }, ...prev.recipes],
-      });
-    });
-  }, []);
-
-  const deleteRecipe: StoreCtx['deleteRecipe'] = useCallback((id) => {
-    let result: { ok: true } | { ok: false; error: string } = { ok: true };
-    setState((prev) => {
-      if (prev.productionRuns.some((p) => p.recipeId === id)) {
-        result = { ok: false, error: 'Recipe already used in production' };
-        return prev;
-      }
-      return persist({ ...prev, recipes: prev.recipes.filter((r) => r.id !== id) });
-    });
-    return result;
-  }, []);
-
-  const upsertUser: StoreCtx['upsertUser'] = useCallback((input, id) => {
-    let result: { ok: true } | { ok: false; error: string } = { ok: true };
-    setState((prev) => {
-      if (id) {
-        const target = prev.users.find((u) => u.id === id);
-        if (target?.role === 'owner' && input.role !== 'owner') {
-          const otherOwners = prev.users.filter((u) => u.role === 'owner' && u.id !== id);
-          if (otherOwners.length === 0) {
-            result = { ok: false, error: 'At least one owner required' };
-            return prev;
-          }
-        }
-        return persist({
-          ...prev,
-          users: prev.users.map((u) => (u.id === id ? { ...input, id } : u)),
-        });
-      }
-      return persist({
-        ...prev,
-        users: [{ ...input, id: uid('u') }, ...prev.users],
-      });
-    });
-    return result;
-  }, []);
-
-  const deleteUser: StoreCtx['deleteUser'] = useCallback((id) => {
-    let result: { ok: true } | { ok: false; error: string } = { ok: true };
-    setState((prev) => {
-      const target = prev.users.find((u) => u.id === id);
-      if (!target) {
-        result = { ok: false, error: 'Not found' };
-        return prev;
-      }
-      if (target.role === 'owner') {
-        const otherOwners = prev.users.filter((u) => u.role === 'owner' && u.id !== id);
-        if (otherOwners.length === 0) {
-          result = { ok: false, error: 'Cannot delete the only owner' };
-          return prev;
-        }
-      }
-      return persist({ ...prev, users: prev.users.filter((u) => u.id !== id) });
-    });
-    return result;
-  }, []);
-
-  const resetDemo = useCallback(() => {
-    const next = resetState();
-    setState(next);
-    const owner = next.users.find((u) => u.role === 'owner');
-    if (owner) {
-      saveSessionUserId(owner.id);
-      setSessionUserId(owner.id);
+  const refreshAccess = useCallback(async () => {
+    if (!currentUser) return;
+    const jobs: Array<Promise<void>> = [];
+    if (hasPermission(currentUser, 'users') || hasPermission(currentUser, 'roles')) {
+      jobs.push(fetchRoles().then(setAccessRoles));
+      jobs.push(fetchPermissions().then(setAccessPermissions));
     }
-  }, []);
+    if (hasPermission(currentUser, 'users')) {
+      jobs.push(fetchUsers().then(setAccessUsers));
+    }
+    await Promise.all(jobs);
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (!authReady || !currentUser) return;
+    if (!hasPermission(currentUser, 'users') && !hasPermission(currentUser, 'roles')) return;
+    void refreshAccess().catch(() => undefined);
+  }, [authReady, currentUser, refreshAccess]);
+
+  const createSale: StoreCtx['createSale'] = useCallback(async (input) => {
+    const sale = await createSaleRequest(input);
+    await refreshShop();
+    return sale;
+  }, [refreshShop]);
+
+  const createPurchase: StoreCtx['createPurchase'] = useCallback(async (input) => {
+    await createPurchaseRequest(input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const returnPurchase: StoreCtx['returnPurchase'] = useCallback(async (id, input) => {
+    await returnPurchaseRequest(id, input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const returnSale: StoreCtx['returnSale'] = useCallback(async (id, input) => {
+    await returnSaleRequest(id, input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const exchangeSale: StoreCtx['exchangeSale'] = useCallback(async (id, input) => {
+    await exchangeSaleRequest(id, input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const payVendor: StoreCtx['payVendor'] = useCallback(async (id, input) => {
+    await payVendorRequest(id, input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const payCustomer: StoreCtx['payCustomer'] = useCallback(async (id, input) => {
+    await payCustomerRequest(id, input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const adjustStock: StoreCtx['adjustStock'] = useCallback(async (input) => {
+    await adjustStockRequest(input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const createExpense: StoreCtx['createExpense'] = useCallback(async (input) => {
+    await createExpenseRequest(input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const runProduction: StoreCtx['runProduction'] = useCallback(async (recipeId, qtyProduced) => {
+    try {
+      await runProductionRequest(recipeId, qtyProduced);
+      await refreshShop();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errMsg(err, 'Production failed') };
+    }
+  }, [refreshShop]);
+
+  const upsertProduct: StoreCtx['upsertProduct'] = useCallback(async (input, id) => {
+    if (id) await updateProductRequest(id, input);
+    else await createProductRequest(input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const deleteProduct: StoreCtx['deleteProduct'] = useCallback(async (id) => {
+    try {
+      await deleteProductRequest(id);
+      await refreshShop();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errMsg(err, 'Delete failed') };
+    }
+  }, [refreshShop]);
+
+  const upsertVendor: StoreCtx['upsertVendor'] = useCallback(async (input, id) => {
+    if (id) await updateVendorRequest(id, input);
+    else await createVendorRequest(input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const deleteVendor: StoreCtx['deleteVendor'] = useCallback(async (id) => {
+    try {
+      await deleteVendorRequest(id);
+      await refreshShop();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errMsg(err, 'Delete failed') };
+    }
+  }, [refreshShop]);
+
+  const upsertAccount: StoreCtx['upsertAccount'] = useCallback(async (input, id) => {
+    if (id) await updateAccountRequest(id, input);
+    else await createAccountRequest(input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const depositAccount: StoreCtx['depositAccount'] = useCallback(async (id, input) => {
+    await depositAccountRequest(id, input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const transferAccount: StoreCtx['transferAccount'] = useCallback(async (input) => {
+    await transferAccountRequest(input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const drawAccount: StoreCtx['drawAccount'] = useCallback(async (id, input) => {
+    await drawAccountRequest(id, input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const saveSettings: StoreCtx['saveSettings'] = useCallback(async (input) => {
+    await saveSettingsRequest(input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const deleteAccount: StoreCtx['deleteAccount'] = useCallback(async (id) => {
+    try {
+      await deleteAccountRequest(id);
+      await refreshShop();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errMsg(err, 'Delete failed') };
+    }
+  }, [refreshShop]);
+
+  const upsertCustomer: StoreCtx['upsertCustomer'] = useCallback(async (input, id) => {
+    if (id) await updateCustomerRequest(id, input);
+    else await createCustomerRequest(input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const deleteCustomer: StoreCtx['deleteCustomer'] = useCallback(async (id) => {
+    try {
+      await deleteCustomerRequest(id);
+      await refreshShop();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errMsg(err, 'Delete failed') };
+    }
+  }, [refreshShop]);
+
+  const upsertRecipe: StoreCtx['upsertRecipe'] = useCallback(async (input, id) => {
+    if (id) await updateRecipeRequest(id, input);
+    else await createRecipeRequest(input);
+    await refreshShop();
+  }, [refreshShop]);
+
+  const deleteRecipe: StoreCtx['deleteRecipe'] = useCallback(async (id) => {
+    try {
+      await deleteRecipeRequest(id);
+      await refreshShop();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errMsg(err, 'Delete failed') };
+    }
+  }, [refreshShop]);
+
+  const upsertUser: StoreCtx['upsertUser'] = useCallback(async (input, id) => {
+    try {
+      if (id) await updateUser(id, input);
+      else await createUser(input);
+      await refreshAccess();
+      if (id && currentUser?.id === id) {
+        const me = await fetchMe();
+        setCurrentUser(me);
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errMsg(err, 'Save failed') };
+    }
+  }, [currentUser, refreshAccess]);
+
+  const deleteUser: StoreCtx['deleteUser'] = useCallback(async (id) => {
+    try {
+      await removeUser(id);
+      await refreshAccess();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errMsg(err, 'Delete failed') };
+    }
+  }, [refreshAccess]);
+
+  const upsertRole: StoreCtx['upsertRole'] = useCallback(async (input, id) => {
+    try {
+      if (id) await updateRole(id, input);
+      else await createRole(input);
+      await refreshAccess();
+      if (currentUser) {
+        const me = await fetchMe();
+        setCurrentUser(me);
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errMsg(err, 'Save failed') };
+    }
+  }, [currentUser, refreshAccess]);
+
+  const deleteRole: StoreCtx['deleteRole'] = useCallback(async (id) => {
+    try {
+      await removeRole(id);
+      await refreshAccess();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: errMsg(err, 'Delete failed') };
+    }
+  }, [refreshAccess]);
 
   const metrics = useMemo(() => {
     const todayList = state.sales.filter((s) => isSameDay(s.date));
-    const todaySales = todayList.reduce((a, s) => a + s.total, 0);
-    const todayCash = todayList.reduce((a, s) => a + s.paid, 0);
-    const todayCredit = todayList.reduce((a, s) => a + Math.max(0, s.total - s.paid), 0);
+    const todaySales = todayList.reduce((a, s) => a + Math.max(0, s.total - (s.returnedTotal ?? 0)), 0);
+    const todayCash = todayList.reduce((a, s) => a + Math.max(0, s.paid - (s.returnedCash ?? 0)), 0);
+    const todayCredit = todayList.reduce(
+      (a, s) => a + (s.creditLeft ?? Math.max(0, s.total - s.paid)),
+      0,
+    );
     const todayExpense = state.expenses
       .filter((e) => isSameDay(e.date))
       .reduce((a, e) => a + e.amount, 0);
@@ -569,15 +560,80 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    const inventoryValue = state.products.reduce(
-      (a, p) => a + p.qtyOnHand * p.costPrice,
-      0,
-    );
+    const inventoryValue = state.products.reduce((a, p) => a + p.qtyOnHand * p.costPrice, 0);
     const vendorPayable = state.vendors.reduce((a, v) => a + Math.max(0, v.balance), 0);
-    const customerReceivable = state.customers.reduce(
-      (a, c) => a + Math.max(0, c.balance),
-      0,
-    );
+    const customerReceivable = state.customers.reduce((a, c) => a + Math.max(0, c.balance), 0);
+    const accountBalance = state.accounts.reduce((a, acc) => a + acc.balance, 0);
+    const todayProfit = todaySales - todayCogs - todayExpense;
+
+    const shopDay = (iso: string) =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Karachi',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(new Date(iso));
+    const todayDay = shopDay(new Date().toISOString());
+    const last7 = Array.from({ length: 7 }, (_, index) => {
+      const date = new Date(new Date(`${todayDay}T00:00:00+05:00`).getTime() - (6 - index) * 86_400_000);
+      const day = shopDay(date.toISOString());
+      const total = state.sales
+        .filter((sale) => shopDay(sale.date) === day)
+        .reduce((sum, sale) => sum + Math.max(0, sale.total - (sale.returnedTotal ?? 0)), 0);
+      return { day, total };
+    });
+    const productQty = new Map<string, { qty: number; total: number }>();
+    const methods = new Map<string, number>();
+    for (const sale of todayList) {
+      for (const line of sale.lines) {
+        const row = productQty.get(line.productId) ?? { qty: 0, total: 0 };
+        row.qty += line.qty;
+        row.total += Math.round(line.qty * line.unitPrice) - (line.discount ?? 0);
+        productQty.set(line.productId, row);
+      }
+      const payments =
+        sale.payments && sale.payments.length > 0
+          ? sale.payments
+          : sale.accountId && sale.paid > 0
+            ? [{ accountId: sale.accountId, amount: sale.paid }]
+            : [];
+      for (const pay of payments) {
+        methods.set(pay.accountId, (methods.get(pay.accountId) ?? 0) + pay.amount);
+      }
+      const credit = sale.creditLeft ?? Math.max(0, sale.total - sale.paid);
+      if (credit > 0) methods.set('udhaar', (methods.get('udhaar') ?? 0) + credit);
+    }
+    const topProducts = [...productQty.entries()]
+      .sort((a, b) => b[1].total - a[1].total)
+      .slice(0, 5)
+      .map(([id, row]) => {
+        const product = state.products.find((item) => item.id === id);
+        return {
+          id,
+          name: product?.name ?? id,
+          nameUr: product?.nameUr ?? '',
+          qty: row.qty,
+          total: row.total,
+        };
+      });
+    const paymentMethods = [...methods.entries()].map(([id, total]) => {
+      const account = state.accounts.find((item) => item.id === id);
+      return {
+        id,
+        name: id === 'udhaar' ? 'Udhaar' : (account?.name ?? 'Account'),
+        nameUr: id === 'udhaar' ? 'ادھار' : (account?.nameUr ?? ''),
+        total,
+      };
+    });
+    const todayExpenses = state.expenses
+      .filter((expense) => isSameDay(expense.date))
+      .slice(0, 6)
+      .map((expense) => ({
+        id: expense.id,
+        category: expense.category,
+        amount: expense.amount,
+        note: expense.note,
+      }));
 
     const segments: Segment[] = ['PERFUME', 'RAW', 'CAPS', 'TASBEEH', 'ACCESSORY'];
     const bySegment = segments.map((segment) => {
@@ -599,13 +655,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       todayCredit,
       todayExpense,
       todayGrossHint: todaySales - todayCogs,
+      todayProfit,
       inventoryValue,
       vendorPayable,
       customerReceivable,
+      accountBalance,
       bySegment,
       lowStock,
-      myTodaySales: mySales.reduce((a, s) => a + s.total, 0),
+      myTodaySales: mySales.reduce((a, s) => a + Math.max(0, s.total - (s.returnedTotal ?? 0)), 0),
       myTodayCount: mySales.length,
+      last7,
+      topProducts,
+      paymentMethods,
+      todayExpenses,
     };
   }, [state, currentUser]);
 
@@ -615,24 +677,44 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     setLang,
     dict,
     currentUser,
+    authReady,
+    shopReady,
     login,
     logout,
     can,
+    accessUsers,
+    accessRoles,
+    accessPermissions,
+    refreshAccess,
+    refreshShop,
     createSale,
     createPurchase,
+    returnPurchase,
+    returnSale,
+    exchangeSale,
+    payVendor,
+    payCustomer,
     createExpense,
     runProduction,
     upsertProduct,
     deleteProduct,
     upsertVendor,
     deleteVendor,
+    upsertAccount,
+    depositAccount,
+    transferAccount,
+    drawAccount,
+    saveSettings,
+    adjustStock,
+    deleteAccount,
     upsertCustomer,
     deleteCustomer,
     upsertRecipe,
     deleteRecipe,
     upsertUser,
     deleteUser,
-    resetDemo,
+    upsertRole,
+    deleteRole,
     metrics,
     formatRs,
   };

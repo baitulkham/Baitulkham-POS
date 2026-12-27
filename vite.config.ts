@@ -10,16 +10,18 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: [
-        'favicon.svg',
+        'favicon.png',
+        'favicon-48.png',
         'apple-touch-icon.png',
+        'logo.png',
         'pwa-192x192.png',
         'pwa-512x512.png',
         'pwa-maskable-512x512.png',
       ],
       manifest: {
-        name: 'Bait Ul Kham',
-        short_name: 'Bait Ul Kham',
-        description: 'Perfume shop ERP — بیت الخم',
+        name: 'Bait ul Hamd',
+        short_name: 'Bait ul Hamd',
+        description: 'Perfume shop ERP — بیت الحمد',
         theme_color: '#0a0a0a',
         background_color: '#0a0a0a',
         display: 'standalone',
@@ -90,6 +92,17 @@ export default defineConfig({
   ],
   server: {
     host: true,
-    port: 5173,
+    port: 3000,
+    strictPort: true,
+    proxy: {
+      '/v1': {
+        target: 'http://localhost:5000',
+        changeOrigin: true,
+      },
+      '/healthz': {
+        target: 'http://localhost:5000',
+        changeOrigin: true,
+      },
+    },
   },
 })

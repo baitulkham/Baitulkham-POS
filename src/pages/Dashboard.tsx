@@ -1,293 +1,430 @@
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BrandLogo } from '../components/BrandLogo';
+import {
+  AlertTriangle,
+  Factory,
+  Landmark,
+  Receipt,
+  ShoppingBag,
+  ShoppingCart,
+  Wallet,
+} from 'lucide-react';
+import { CollectPaymentModal } from '../components/dashboard/CollectPaymentModal';
+import { ExpenseModal } from '../components/dashboard/ExpenseModal';
+import { PayVendorModal } from '../components/dashboard/PayVendorModal';
+import { ProductionModal } from '../components/dashboard/ProductionModal';
+import { PurchaseModal } from '../components/dashboard/PurchaseModal';
+import { SaleModal } from '../components/dashboard/SaleModal';
+import { Toast } from '../components/Toast';
+import { EmptyState, Money } from '../components/ui';
 import { useStore } from '../context/StoreContext';
-import { isSameDay } from '../lib/db';
-import { roleLabel } from '../lib/roles';
+import { productLabel } from '../lib/labels';
+
+type ActionKey = 'sale' | 'purchase' | 'collect' | 'pay' | 'expense' | 'production';
 
 export function Dashboard() {
   const { dict, lang, metrics, formatRs, state, currentUser, can } = useStore();
-  const isSalesman = currentUser?.role === 'salesman';
-  const maxSeg = Math.max(...metrics.bySegment.map((s) => s.value), 1);
+  const isSalesman = Boolean(currentUser && !can('sales.view_all'));
+  const cashDrawer = metrics.accountBalance;
+  const maxSeg = Math.max(...metrics.bySegment.map((row) => row.value), 1);
+  const maxDay = Math.max(...metrics.last7.map((row) => row.total), 1);
+  const topReceivable = [...state.customers]
+    .filter((customer) => customer.balance > 0)
+    .sort((a, b) => b.balance - a.balance)[0];
+  const [action, setAction] = useState<ActionKey | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [tone, setTone] = useState<'success' | 'warn' | 'error'>('success');
 
-  const todaySalesList = state.sales
-    .filter((s) => isSameDay(s.date))
-    .filter((s) => (isSalesman ? s.soldByUserId === currentUser?.id : true));
+  const actions = useMemo(
+    () =>
+      [
+        { key: 'sale' as const, icon: ShoppingBag, title: dict.newSale, shortcut: 'F1', primary: true, show: can('sales') },
+        { key: 'purchase' as const, icon: ShoppingCart, title: dict.newPurchase, shortcut: 'F2', show: can('purchases') },
+        { key: 'collect' as const, icon: Wallet, title: dict.collectPayment, shortcut: 'F3', show: can('customers') },
+        { key: 'pay' as const, icon: Landmark, title: dict.payVendor, shortcut: 'F4', show: can('vendors') },
+        { key: 'expense' as const, icon: Receipt, title: dict.newExpense, shortcut: 'F5', show: can('expenses') },
+        { key: 'production' as const, icon: Factory, title: dict.runProduction, shortcut: 'F6', show: can('production') },
+      ].filter((item) => item.show),
+    [can, dict],
+  );
 
-  const todayPurchases = state.purchases.filter((p) => isSameDay(p.date)).slice(0, 6);
+  const notify = (message: string, nextTone: 'success' | 'warn' | 'error' = 'success') => {
+    setTone(nextTone);
+    setToast(message);
+  };
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (action) return;
+      const match = actions.find((item) => item.shortcut === event.key);
+      if (!match) return;
+      event.preventDefault();
+      setAction(match.key);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [action, actions]);
+
+  const recentSales = state.sales
+    .filter((sale) => (isSalesman ? sale.soldByUserId === currentUser?.id : true))
+    .slice(0, 5);
+  const recentPurchases = state.purchases.slice(0, 5);
+
+  const actionTiles = (
+    <div className="dash-tiles">
+      {actions.map((item) => {
+        const Icon = item.icon;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            className={`dash-tile${item.primary ? ' primary' : ''}`}
+            onClick={() => setAction(item.key)}
+          >
+            <Icon size={22} />
+            <span>{item.title}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  const modals = (
+    <>
+      <SaleModal open={action === 'sale'} onClose={() => setAction(null)} onToast={notify} />
+      <PurchaseModal open={action === 'purchase'} onClose={() => setAction(null)} onToast={notify} />
+      <CollectPaymentModal open={action === 'collect'} onClose={() => setAction(null)} onToast={notify} />
+      <PayVendorModal open={action === 'pay'} onClose={() => setAction(null)} onToast={notify} />
+      <ExpenseModal open={action === 'expense'} onClose={() => setAction(null)} onToast={notify} />
+      <ProductionModal open={action === 'production'} onClose={() => setAction(null)} onToast={notify} />
+      <Toast message={toast} tone={tone} onClose={() => setToast(null)} />
+    </>
+  );
+
+  if (isSalesman) {
+    return (
+      <div className="dash-board">
+        <section className="dash-hero-stitch">
+          <p className="kicker">{dict.myTodaySales}</p>
+          <h2>
+            <Money value={formatRs(metrics.myTodaySales)} /> · {metrics.myTodayCount} {dict.billsToday}
+          </h2>
+        </section>
+        {actionTiles}
+        <section className="panel">
+          <div className="panel-head">
+            <h3>{dict.recentSales}</h3>
+            <Link to="/sales">{dict.viewAll}</Link>
+          </div>
+          {recentSales.length === 0 ? (
+            <EmptyState message={dict.empty} />
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{dict.customer}</th>
+                    <th>{dict.total}</th>
+                    <th>{dict.status}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentSales.map((sale) => (
+                    <tr key={sale.id}>
+                      <td>{sale.customerName}</td>
+                      <td>
+                        <Money value={formatRs(sale.total)} />
+                      </td>
+                      <td>
+                        <span className={`chip ${sale.paid >= sale.total ? 'good' : 'warn'}`}>
+                          {sale.paid >= sale.total ? dict.paid : dict.credit}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+        {modals}
+      </div>
+    );
+  }
 
   return (
-    <div>
-      <section className="dash-hero">
-        <div>
-          <p className="dash-kicker">
-            {dict.welcomeBack}
-            {currentUser ? ` · ${currentUser.name}` : ''}
-          </p>
-          <div style={{ marginTop: '0.45rem' }}>
-            <BrandLogo light />
-          </div>
-          <p className="dash-hero-sub">
-            {currentUser
-              ? roleLabel(currentUser.role, lang === 'easy')
-              : dict.dashboard}
-            {isSalesman
-              ? ` — ${dict.myTodaySales}`
-              : ` — ${dict.todaySales}`}
-          </p>
-        </div>
-        <div className="dash-hero-stat">
-          <div className="label">{isSalesman ? dict.myTodaySales : dict.todaySales}</div>
-          <div className="value">
-            {formatRs(isSalesman ? metrics.myTodaySales : metrics.todaySales)}
-          </div>
-          <div className="meta">
-            {isSalesman ? metrics.myTodayCount : metrics.todaySalesCount} {dict.billsToday}
-          </div>
-        </div>
-      </section>
-
-      {isSalesman ? (
-        <div className="metrics metrics-3 metrics-gap">
-          <div className="metric good">
-            <div className="label">{dict.myTodaySales}</div>
-            <div className="value">{formatRs(metrics.myTodaySales)}</div>
-          </div>
-          <div className="metric">
-            <div className="label">{dict.billsToday}</div>
-            <div className="value">{metrics.myTodayCount}</div>
-          </div>
-          <div className="metric accent">
-            <div className="label">{dict.quickActions}</div>
-            <div className="value value-sm">
-              <Link to="/sales" style={{ color: 'var(--brand)' }}>
-                {dict.newSale}
-              </Link>
-            </div>
-          </div>
-        </div>
-      ) : (
-        <div className="metrics metrics-gap">
-          <div className="metric good">
-            <div className="label">{dict.todaySales}</div>
-            <div className="value">{formatRs(metrics.todaySales)}</div>
-          </div>
-          <div className="metric">
-            <div className="label">{dict.cashToday}</div>
-            <div className="value">{formatRs(metrics.todayCash)}</div>
-          </div>
-          <div className="metric warn">
-            <div className="label">{dict.creditToday}</div>
-            <div className="value">{formatRs(metrics.todayCredit)}</div>
-          </div>
-          <div className="metric warn">
-            <div className="label">{dict.todayExpense}</div>
-            <div className="value">{formatRs(metrics.todayExpense)}</div>
-          </div>
-          <div className="metric accent">
-            <div className="label">{dict.inventoryValue}</div>
-            <div className="value">{formatRs(metrics.inventoryValue)}</div>
-          </div>
-        </div>
-      )}
-
-      {!isSalesman ? (
-        <div className="metrics metrics-3">
-          <div className="metric">
-            <div className="label">{dict.vendorPayable}</div>
-            <div className="value">{formatRs(metrics.vendorPayable)}</div>
-          </div>
-          <div className="metric">
-            <div className="label">{dict.customerReceivable}</div>
-            <div className="value">{formatRs(metrics.customerReceivable)}</div>
-          </div>
-          <div className="metric good">
-            <div className="label">{dict.profitHint}</div>
-            <div className="value">{formatRs(metrics.todayGrossHint)}</div>
-          </div>
+    <div className="dash-board">
+      {metrics.lowStock.length > 0 || topReceivable ? (
+        <div className="dash-alert">
+          <AlertTriangle size={18} />
+          <span>
+            {metrics.lowStock.length > 0 ? `${metrics.lowStock.length} ${dict.lowStockItems}` : ''}
+            {metrics.lowStock.length > 0 && topReceivable ? ' · ' : ''}
+            {topReceivable
+              ? `${topReceivable.name} ${dict.customerReceivable} ${formatRs(topReceivable.balance)}`
+              : ''}
+          </span>
         </div>
       ) : null}
 
-      <div className="panel" style={{ marginBottom: '1rem' }}>
-        <h3>{dict.quickActions}</h3>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
-          {can('sales') ? (
-            <Link className="btn btn-primary" to="/sales">
-              {dict.newSale}
-            </Link>
-          ) : null}
-          {can('purchases') ? (
-            <Link className="btn btn-ghost" to="/purchases">
-              {dict.newPurchase}
-            </Link>
-          ) : null}
-          {can('production') ? (
-            <Link className="btn btn-ghost" to="/production">
-              {dict.runProduction}
-            </Link>
-          ) : null}
-          {can('recipes') ? (
-            <Link className="btn btn-ghost" to="/recipes">
-              {dict.recipes}
-            </Link>
-          ) : null}
-          {can('expenses') ? (
-            <Link className="btn btn-ghost" to="/expenses">
-              {dict.newExpense}
-            </Link>
-          ) : null}
-          {can('products') ? (
-            <Link className="btn btn-ghost" to="/products">
-              {dict.products}
-            </Link>
-          ) : null}
-          {can('reports') ? (
-            <Link className="btn btn-ghost" to="/reports">
-              {dict.customerLedger}
-            </Link>
-          ) : null}
-          {can('users') ? (
-            <Link className="btn btn-ghost" to="/users">
-              {dict.users}
-            </Link>
-          ) : null}
+      <section className="dash-hero-stitch">
+        <p className="kicker">{dict.counterSummary}</p>
+        <h2>
+          {dict.todaySales} <Money value={formatRs(metrics.todaySales)} /> · {metrics.todaySalesCount}{' '}
+          {dict.billsToday}
+        </h2>
+      </section>
+
+      <div className="dash-kpis-5">
+        <Link className="kpi-card good" to="/sales">
+          <div className="label">{dict.cashCollected}</div>
+          <div className="value">
+            <Money value={formatRs(metrics.todayCash)} />
+          </div>
+        </Link>
+        <Link className="kpi-card warn" to="/customers">
+          <div className="label">{dict.creditToday}</div>
+          <div className="value">
+            <Money value={formatRs(metrics.todayCredit)} />
+          </div>
+        </Link>
+        <Link className="kpi-card" to="/expenses">
+          <div className="label">{dict.todayExpense}</div>
+          <div className="value">
+            <Money value={formatRs(metrics.todayExpense)} />
+          </div>
+        </Link>
+        <div className="kpi-card good">
+          <div className="label">{dict.profit}</div>
+          <div className="value">
+            <Money value={formatRs(metrics.todayProfit)} />
+          </div>
         </div>
       </div>
 
-      {!isSalesman ? (
-        <div className="grid-2">
-          <section className="panel">
-            <h3>{dict.bySegment}</h3>
-            <div className="segment-bars">
-              {metrics.bySegment.map((s) => (
-                <div className="seg-row" key={s.segment}>
-                  <div className="name">{dict.segments[s.segment]}</div>
-                  <div className="bar-track">
-                    <div
-                      className="bar-fill"
-                      style={{ width: `${(s.value / maxSeg) * 100}%` }}
-                    />
-                  </div>
-                  <div className="amt">{formatRs(s.value)}</div>
-                </div>
-              ))}
-            </div>
-          </section>
+      <div className="dash-money-row">
+        <Link className="kpi-card good" to="/accounts">
+          <div className="label">{dict.cashInDrawer}</div>
+          <div className="value">
+            <Money value={formatRs(cashDrawer)} />
+          </div>
+        </Link>
+        <Link className="kpi-card warn" to="/customers">
+          <div className="label">{dict.customerReceivable}</div>
+          <div className="value">
+            <Money value={formatRs(metrics.customerReceivable)} />
+          </div>
+        </Link>
+        <Link className="kpi-card bad" to="/vendors">
+          <div className="label">{dict.vendorPayable}</div>
+          <div className="value">
+            <Money value={formatRs(metrics.vendorPayable)} />
+          </div>
+        </Link>
+        <Link className="kpi-card" to="/inventory">
+          <div className="label">{dict.inventoryValue}</div>
+          <div className="value">
+            <Money value={formatRs(metrics.inventoryValue)} />
+          </div>
+        </Link>
+      </div>
 
-          <section className="panel">
-            <h3>{dict.lowStock}</h3>
-            {metrics.lowStock.length === 0 ? (
-              <p className="empty">OK — sab theek</p>
-            ) : (
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Item</th>
-                      <th>{dict.onHand}</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {metrics.lowStock.map((p) => (
-                      <tr key={p.id}>
-                        <td>
-                          <Link to={`/products/${p.id}`} style={{ fontWeight: 600, color: 'var(--brand)' }}>
-                            {p.name}
-                          </Link>
-                          <div>
-                            <small style={{ color: 'var(--muted)' }}>{p.nameUr}</small>
-                          </div>
-                        </td>
-                        <td>
-                          {p.qtyOnHand} {p.unit}
-                        </td>
-                        <td>
-                          <span className="chip warn">Low</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
+      <section className="panel">
+        <div className="panel-head">
+          <h3>{dict.last7Sales}</h3>
         </div>
-      ) : null}
+        <div className="dash-bars">
+          {metrics.last7.map((row) => (
+            <div className="dash-bar-row" key={row.day}>
+              <span>{row.day.slice(5)}</span>
+              <div className="bar-track">
+                <div className="bar-fill" style={{ width: `${(row.total / maxDay) * 100}%` }} />
+              </div>
+              <Money value={formatRs(row.total)} />
+            </div>
+          ))}
+        </div>
+      </section>
 
-      <div className="grid-2" style={{ marginTop: '1rem' }}>
+      <div className="dash-lists">
         <section className="panel">
-          <h3>{isSalesman ? dict.myTodaySales : dict.recentSales}</h3>
-          {todaySalesList.length === 0 ? (
-            <p className="empty">{dict.empty}</p>
+          <div className="panel-head">
+            <h3>{dict.topProducts}</h3>
+          </div>
+          {metrics.topProducts.length === 0 ? (
+            <EmptyState message={dict.empty} />
           ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>{dict.customer}</th>
-                  <th>{dict.total}</th>
-                  <th>{dict.paidNow}</th>
-                  {!isSalesman ? <th>By</th> : null}
-                </tr>
-              </thead>
-              <tbody>
-                {todaySalesList.slice(0, 8).map((s) => {
-                  const seller = state.users.find((u) => u.id === s.soldByUserId);
-                  return (
-                    <tr key={s.id}>
-                      <td>{s.customerName}</td>
-                      <td>{formatRs(s.total)}</td>
-                      <td>{formatRs(s.paid)}</td>
-                      {!isSalesman ? <td>{seller?.name ?? '—'}</td> : null}
+            <ul className="plain-list">
+              {metrics.topProducts.map((row) => (
+                <li key={row.id}>
+                  {productLabel(row, lang)} · {row.qty} · <Money value={formatRs(row.total)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="panel">
+          <div className="panel-head">
+            <h3>{dict.todayPayMethods}</h3>
+          </div>
+          {metrics.paymentMethods.length === 0 ? (
+            <EmptyState message={dict.empty} />
+          ) : (
+            <ul className="plain-list">
+              {metrics.paymentMethods.map((row) => (
+                <li key={row.id}>
+                  {row.id === 'udhaar' ? dict.payUdhaar : productLabel(row, lang)} ·{' '}
+                  <Money value={formatRs(row.total)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="panel">
+          <div className="panel-head">
+            <h3>{dict.todayExpenseList}</h3>
+            <Link to="/expenses">{dict.viewAll}</Link>
+          </div>
+          {metrics.todayExpenses.length === 0 ? (
+            <EmptyState message={dict.empty} />
+          ) : (
+            <ul className="plain-list">
+              {metrics.todayExpenses.map((row) => (
+                <li key={row.id}>
+                  {row.category} · <Money value={formatRs(row.amount)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {actionTiles}
+
+      <div className="dash-split">
+        <section className="panel">
+          <div className="panel-head">
+            <h3>{dict.bySegment}</h3>
+            <span className="page-sub">
+              {metrics.bySegment.length} {dict.segmentsCount}
+            </span>
+          </div>
+          <div className="dash-seg-list">
+            {metrics.bySegment.map((row) => {
+              const pct = metrics.inventoryValue ? Math.round((row.value / metrics.inventoryValue) * 100) : 0;
+              return (
+                <div className="dash-seg" key={row.segment}>
+                  <div className="seg-meta">
+                    <span>{dict.segments[row.segment]}</span>
+                    <span>
+                      <Money value={formatRs(row.value)} /> ({pct}%)
+                    </span>
+                  </div>
+                  <div className="bar-track">
+                    <div className="bar-fill" style={{ width: `${(row.value / maxSeg) * 100}%` }} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="panel">
+          <div className="panel-head">
+            <h3>{dict.lowStock}</h3>
+            <span className="chip warn">
+              {metrics.lowStock.length} {dict.alerts}
+            </span>
+          </div>
+          {metrics.lowStock.length === 0 ? (
+            <EmptyState message={dict.lowStockOk} />
+          ) : (
+            metrics.lowStock.slice(0, 6).map((product) => (
+              <Link className="low-row" key={product.id} to={`/products/${product.id}`}>
+                <span>
+                  <strong>{productLabel(product, lang)}</strong>
+                  <div className="page-sub">
+                    {product.qtyOnHand} {product.unit}
+                  </div>
+                </span>
+                <span className="chip warn">{dict.lowStock}</span>
+              </Link>
+            ))
+          )}
+        </section>
+      </div>
+
+      <div className="dash-split">
+        <section className="panel">
+          <div className="panel-head">
+            <h3>{dict.recentSales}</h3>
+            <Link to="/sales">{dict.viewAll}</Link>
+          </div>
+          {recentSales.length === 0 ? (
+            <EmptyState message={dict.empty} />
+          ) : (
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{dict.customer}</th>
+                    <th>{dict.total}</th>
+                    <th>{dict.status}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {recentSales.map((sale) => (
+                    <tr key={sale.id}>
+                      <td>{sale.customerName}</td>
+                      <td>
+                        <Money value={formatRs(sale.total)} />
+                      </td>
+                      <td>
+                        <span className={`chip ${sale.paid >= sale.total ? 'good' : 'warn'}`}>
+                          {sale.paid >= sale.total ? dict.paid : dict.credit}
+                        </span>
+                      </td>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
         </section>
 
-        {!isSalesman ? (
-          <section className="panel">
+        <section className="panel">
+          <div className="panel-head">
             <h3>{dict.recentPurchases}</h3>
-            {todayPurchases.length === 0 ? (
-              <p className="empty">{dict.empty}</p>
-            ) : (
+            <Link to="/purchases">{dict.viewAll}</Link>
+          </div>
+          {recentPurchases.length === 0 ? (
+            <EmptyState message={dict.empty} />
+          ) : (
+            <div className="table-wrap">
               <table>
                 <thead>
                   <tr>
                     <th>{dict.vendor}</th>
                     <th>{dict.total}</th>
-                    <th>{dict.credit}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {todayPurchases.map((p) => {
-                    const vendor = state.vendors.find((v) => v.id === p.vendorId);
-                    return (
-                      <tr key={p.id}>
-                        <td>{vendor?.name ?? p.vendorId}</td>
-                        <td>{formatRs(p.total)}</td>
-                        <td>{formatRs(Math.max(0, p.total - p.paid))}</td>
-                      </tr>
-                    );
-                  })}
+                  {recentPurchases.map((purchase) => (
+                    <tr key={purchase.id}>
+                      <td>{state.vendors.find((vendor) => vendor.id === purchase.vendorId)?.name}</td>
+                      <td>
+                        <Money value={formatRs(purchase.total)} />
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
-            )}
-          </section>
-        ) : (
-          <section className="panel">
-            <h3>{dict.tipSale}</h3>
-            <p className="page-sub">
-              Salesman sirf sale + customers dekh sakta hai. Owner Users page se manager access de
-              sakta hai.
-            </p>
-            <Link className="btn btn-primary" to="/sales" style={{ marginTop: '0.75rem' }}>
-              {dict.newSale}
-            </Link>
-          </section>
-        )}
+            </div>
+          )}
+        </section>
       </div>
+      {modals}
     </div>
   );
 }

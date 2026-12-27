@@ -1,3 +1,5 @@
+import { useStore } from '../context/StoreContext';
+
 export function BrandLogo({
   compact = false,
   light = false,
@@ -5,31 +7,22 @@ export function BrandLogo({
   compact?: boolean;
   light?: boolean;
 }) {
+  const { dict, state } = useStore();
+  const size = compact ? 42 : 88;
+  const logo = state.settings?.logoUrl || '/logo.png';
+  const nameUr = state.settings?.shopNameUr || dict.brandUr;
+  const nameEn = state.settings?.shopName || dict.brand;
   return (
     <div className={`brand-logo${compact ? ' compact' : ''}${light ? ' light' : ''}`}>
       <div className="brand-mark" aria-hidden>
-        <svg viewBox="0 0 64 64" width="44" height="44">
-          <defs>
-            <linearGradient id="goldGrad" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stopColor="#f0d78c" />
-              <stop offset="45%" stopColor="#c9a227" />
-              <stop offset="100%" stopColor="#8a6a12" />
-            </linearGradient>
-          </defs>
-          <circle cx="32" cy="32" r="30" fill="none" stroke="url(#goldGrad)" strokeWidth="2.2" />
-          <path
-            d="M32 12c-5.5 9-12 14.5-12 23a12 12 0 0 0 24 0c0-8.5-6.5-14-12-23Z"
-            fill="url(#goldGrad)"
-          />
-          <ellipse cx="32" cy="48" rx="9" ry="3.2" fill="#c9a227" opacity="0.55" />
-        </svg>
+        <img src={logo} alt="" width={size} height={size} />
       </div>
       <div className="brand-text">
         <div className="brand-urdu" dir="rtl" lang="ur" style={{ fontFamily: "'Noto Nastaliq Urdu', Amiri, serif" }}>
-          بیت الخم
+          {nameUr}
         </div>
-        <div className="brand-en">Bait Ul Kham</div>
-        {!compact ? <div className="brand-tag">Perfume &amp; Islamic Goods</div> : null}
+        <div className="brand-en">{nameEn}</div>
+        {!compact ? <div className="brand-tag">{dict.brandSub}</div> : null}
       </div>
     </div>
   );

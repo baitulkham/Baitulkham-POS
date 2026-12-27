@@ -1,6 +1,8 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { StoreProvider } from './context/StoreContext';
+import { Accounts } from './pages/Accounts';
+import { Closing } from './pages/Closing';
 import { Customers } from './pages/Customers';
 import { Dashboard } from './pages/Dashboard';
 import { Expenses } from './pages/Expenses';
@@ -13,6 +15,7 @@ import { Purchases } from './pages/Purchases';
 import { Recipes } from './pages/Recipes';
 import { Reports } from './pages/Reports';
 import { Sales } from './pages/Sales';
+import { Settings } from './pages/Settings';
 import { Users } from './pages/Users';
 import { Vendors } from './pages/Vendors';
 
@@ -33,8 +36,11 @@ export default function App() {
             <Route path="production" element={<Production />} />
             <Route path="customers" element={<Customers />} />
             <Route path="vendors" element={<Vendors />} />
+            <Route path="accounts" element={<Accounts />} />
             <Route path="expenses" element={<Expenses />} />
             <Route path="reports" element={<Reports />} />
+            <Route path="closing" element={<Closing />} />
+            <Route path="settings" element={<Settings />} />
             <Route path="users" element={<Users />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

@@ -1,12 +1,21 @@
 import { useMemo, useState } from 'react';
 import { Toast } from '../components/Toast';
+import { ConfirmDialog, EmptyState, Field, Money, PageHeader } from '../components/ui';
 import { useStore } from '../context/StoreContext';
+import { useQueryFlag } from '../hooks/useQueryFlag';
+import { productLabel } from '../lib/labels';
 
 export function Production() {
-  const { dict, state, runProduction, formatRs } = useStore();
+  const { dict, lang, state, runProduction, formatRs } = useStore();
   const [recipeId, setRecipeId] = useState(state.recipes[0]?.id ?? '');
   const [qty, setQty] = useState(5);
   const [toast, setToast] = useState<string | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  useQueryFlag('new', () => {
+    document.getElementById('production-form')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
 
   const recipe = state.recipes.find((r) => r.id === recipeId);
 
@@ -17,7 +26,7 @@ export function Production() {
       const need = ing.qtyPerUnit * qty;
       const have = raw?.qtyOnHand ?? 0;
       return {
-        name: raw?.name ?? ing.productId,
+        name: raw ? productLabel(raw, lang) : ing.productId,
         unit: raw?.unit ?? '',
         need,
         have,
@@ -38,141 +47,180 @@ export function Production() {
       maxMake,
       ok: rows.every((r) => r.ok),
       totalCost: rows.reduce((a, r) => a + r.cost, 0),
-      finishedName: finished?.name ?? '',
+      finishedName: finished ? productLabel(finished, lang) : '',
       finishedOnHand: finished?.qtyOnHand ?? 0,
     };
-  }, [recipe, qty, state.products]);
+  }, [recipe, qty, state.products, lang]);
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!recipeId || qty < 1) return;
-    const res = runProduction(recipeId, qty);
+  const run = async () => {
+    if (busy || !recipeId || qty < 1) return;
+    setBusy(true);
+    const res = await runProduction(recipeId, qty);
+    setBusy(false);
     if (!res.ok) {
       setToast(`${dict.notEnough}: ${res.error}`);
+      setConfirmOpen(false);
       return;
     }
     setToast(dict.successProd);
+    setConfirmOpen(false);
   };
 
   return (
     <div>
-      <h2 className="page-title">{dict.production}</h2>
-      <p className="tip">{dict.tipProd}</p>
+      <PageHeader title={dict.production} subtitle={dict.tipProd} />
 
-      <div className="grid-2">
-        <form className="panel form-grid" onSubmit={submit}>
-          <h3>{dict.runProduction}</h3>
-
-          <div className="field">
-            <label>{dict.recipe}</label>
-            <select value={recipeId} onChange={(e) => setRecipeId(e.target.value)}>
-              {state.recipes.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name} / {r.nameUr}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="field">
-            <label>{dict.produceQty}</label>
-            <input
-              type="number"
-              min={1}
-              value={qty}
-              onChange={(e) => setQty(Number(e.target.value))}
-            />
-          </div>
-
-          {preview && (
-            <>
-              <div className="summary-box">
-                <div>
-                  <div className="k">{dict.canMake}</div>
-                  <div className="v">{preview.maxMake}</div>
-                </div>
-                <div>
-                  <div className="k">{dict.cost}</div>
-                  <div className="v">{formatRs(preview.totalCost)}</div>
-                </div>
-                <div>
-                  <div className="k">Finished now</div>
-                  <div className="v">
-                    {preview.finishedOnHand} → {preview.finishedOnHand + qty}
-                  </div>
-                </div>
-              </div>
-
-              <div className="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Raw</th>
-                      <th>Need</th>
-                      <th>Have</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {preview.rows.map((r) => (
-                      <tr key={r.name}>
-                        <td>{r.name}</td>
-                        <td>
-                          {r.need} {r.unit}
-                        </td>
-                        <td>
-                          {r.have} {r.unit}
-                        </td>
-                        <td>
-                          <span className={`chip ${r.ok ? 'good' : 'warn'}`}>
-                            {r.ok ? 'OK' : dict.notEnough}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-
-          <button type="submit" className="btn btn-primary" disabled={!preview?.ok}>
-            {dict.save}
-          </button>
-        </form>
-
+      <div className="prod-layout" id="production-form">
         <section className="panel">
-          <h3>Production history</h3>
-          {state.productionRuns.length === 0 ? (
-            <p className="empty">{dict.empty}</p>
-          ) : (
+          <div className="form-grid">
+            <Field label={dict.recipe}>
+              <select value={recipeId} onChange={(e) => setRecipeId(e.target.value)}>
+                {state.recipes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} / {r.nameUr}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label={dict.produceQty}>
+              <div className="qty-big">
+                <button type="button" className="btn btn-ghost" onClick={() => setQty((n) => Math.max(1, n - 1))}>
+                  −
+                </button>
+                <input type="number" min={1} value={qty} onChange={(e) => setQty(Number(e.target.value))} />
+                <button type="button" className="btn btn-ghost" onClick={() => setQty((n) => n + 1)}>
+                  +
+                </button>
+              </div>
+            </Field>
+            {preview ? (
+              <>
+                <div className="chip-row">
+                  <span className="chip good">
+                    {dict.canMake}: {preview.maxMake}
+                  </span>
+                  <span className="chip">
+                    {dict.unitCost}: <Money value={formatRs(qty ? Math.round(preview.totalCost / qty) : 0)} />
+                  </span>
+                  <span className="chip warn">
+                    {dict.cost}: <Money value={formatRs(preview.totalCost)} />
+                  </span>
+                </div>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr>
+                        <th>{dict.item}</th>
+                        <th>{dict.need}</th>
+                        <th>{dict.have}</th>
+                        <th>{dict.status}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {preview.rows.map((r) => (
+                        <tr key={r.name}>
+                          <td>{r.name}</td>
+                          <td>
+                            {r.need} {r.unit}
+                          </td>
+                          <td>
+                            {r.have} {r.unit}
+                          </td>
+                          <td>
+                            <span className={`chip ${r.ok ? 'good' : 'warn'}`}>{r.ok ? 'OK' : dict.notEnough}</span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {!preview.ok ? <p className="page-sub">{dict.notEnough}</p> : null}
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={busy || !preview.ok}
+                  onClick={() => {
+                    if (busy || !preview.ok) return;
+                    setConfirmOpen(true);
+                  }}
+                >
+                  {busy ? dict.loading : dict.runProduction}
+                </button>
+              </>
+            ) : (
+              <EmptyState message={dict.empty} />
+            )}
+          </div>
+        </section>
+        <aside className="panel">
+          <h3>{dict.confirmProductionTitle}</h3>
+          <p className="page-sub">
+            {preview?.finishedName} × {qty}
+          </p>
+          <div className="note-banner">
+            {dict.stockOut}: {preview?.rows.map((r) => `${r.name} ${r.need}${r.unit}`).join(', ') || '—'}
+          </div>
+          <div className="note-banner">
+            {dict.stockIn}: {preview?.finishedName} ({preview ? preview.finishedOnHand : 0} →{' '}
+            {preview ? preview.finishedOnHand + qty : qty})
+          </div>
+        </aside>
+      </div>
+
+      <section className="panel" style={{ marginTop: '1rem' }}>
+        <h3>{dict.productionHistory}</h3>
+        {state.productionRuns.length === 0 ? (
+          <EmptyState message={dict.empty} />
+        ) : (
+          <div className="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>When</th>
+                  <th>{dict.date}</th>
                   <th>{dict.recipe}</th>
+                  <th>{dict.finishedGood}</th>
                   <th>{dict.qty}</th>
                   <th>{dict.cost}</th>
+                  <th>{dict.batches}</th>
                 </tr>
               </thead>
               <tbody>
-                {state.productionRuns.map((run) => {
-                  const r = state.recipes.find((x) => x.id === run.recipeId);
+                {state.productionRuns.map((runItem) => {
+                  const r = state.recipes.find((x) => x.id === runItem.recipeId);
+                  const finished = state.products.find((p) => p.id === r?.finishedProductId);
+                  const batch = state.batches.find((b) => b.id === runItem.batchId);
                   return (
-                    <tr key={run.id}>
-                      <td>{new Date(run.date).toLocaleString('en-PK')}</td>
+                    <tr key={runItem.id}>
+                      <td>{new Date(runItem.date).toLocaleString('en-PK')}</td>
                       <td>{r?.name}</td>
-                      <td>{run.qtyProduced}</td>
-                      <td>{formatRs(run.totalRawCost)}</td>
+                      <td>{productLabel(finished, lang, '—')}</td>
+                      <td>{runItem.qtyProduced}</td>
+                      <td>
+                        <Money value={formatRs(runItem.totalRawCost)} />
+                      </td>
+                      <td>{batch ? `${batch.qtyRemaining} / ${batch.qtyReceived}` : runItem.batchId ?? '—'}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
-          )}
-        </section>
-      </div>
+          </div>
+        )}
+      </section>
 
+      <ConfirmDialog
+        open={confirmOpen}
+        title={dict.confirmProductionTitle}
+        body={`${dict.confirmProductionBody} ${preview?.finishedName ?? ''} × ${qty}`}
+        confirmLabel={dict.confirm}
+        cancelLabel={dict.cancel}
+        busyLabel={dict.loading}
+        busy={busy}
+        onCancel={() => {
+          if (!busy) setConfirmOpen(false);
+        }}
+        onConfirm={() => void run()}
+      />
       <Toast message={toast} onClose={() => setToast(null)} />
     </div>
   );
