@@ -118,6 +118,12 @@ export function saveToken(token: string | null) {
   else localStorage.setItem(TOKEN_KEY, token);
 }
 
+function apiUrl(path: string) {
+  const raw = (import.meta.env.VITE_API_URL ?? '').trim().replace(/\/$/, '');
+  const base = raw.replace(/\/v1$/i, '');
+  return `${base}${path}`;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !headers.has('Content-Type')) {
@@ -128,7 +134,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
   let res: Response;
   try {
-    res = await fetch(path, { ...init, headers });
+    res = await fetch(apiUrl(path), { ...init, headers });
   } catch {
     throw new ApiError(0, 'API is not reachable', 'OFFLINE');
   }
