@@ -8,6 +8,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Expenses } from './pages/Expenses';
 import { Inventory } from './pages/Inventory';
 import { Login } from './pages/Login';
+import { Onboarding } from './pages/Onboarding';
 import { ProductDetail } from './pages/ProductDetail';
 import { Products } from './pages/Products';
 import { Production } from './pages/Production';
@@ -41,6 +42,7 @@ export default function App() {
             <Route path="reports" element={<Reports />} />
             <Route path="closing" element={<Closing />} />
             <Route path="settings" element={<Settings />} />
+            <Route path="onboarding" element={<Onboarding />} />
             <Route path="users" element={<Users />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

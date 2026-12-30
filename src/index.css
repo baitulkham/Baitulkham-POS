@@ -2981,6 +2981,148 @@ body::-webkit-scrollbar-thumb:hover,
   100% { background-position: -100% 0; }
 }
 
+.muted {
+  color: var(--muted);
+}
+
+.onboard-toolbar {
+  display: grid;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.onboard-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.onboard-filters .btn {
+  background: #1c1c1c;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.onboard-filters .btn-primary {
+  background: linear-gradient(135deg, #e6c65c, #c9a227 45%, #8a6a12);
+  border-color: transparent;
+  color: #0a0a0a;
+}
+
+.onboard-panel {
+  padding: 0.4rem;
+}
+
+.onboard-sheet {
+  max-height: calc(100dvh - 240px);
+  overflow: auto;
+}
+
+.onboard-sheet table {
+  min-width: 1960px;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.onboard-sheet th,
+.onboard-sheet td {
+  padding: 0.35rem 0.3rem;
+  white-space: nowrap;
+  background-clip: padding-box;
+}
+
+.onboard-sheet thead th,
+.onboard-sheet thead th.onboard-actions-cell {
+  position: sticky;
+  top: 0;
+  z-index: 6;
+  background: #161616;
+  box-shadow: 0 1px 0 rgba(201, 162, 39, 0.28);
+}
+
+.onboard-sheet input,
+.onboard-sheet select {
+  width: 100%;
+  min-width: 88px;
+  max-width: none;
+  background: #101010;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.35rem 0.4rem;
+}
+
+.onboard-sheet select {
+  min-width: 128px;
+}
+
+.onboard-sheet td:nth-child(3),
+.onboard-sheet td:nth-child(4) {
+  min-width: 220px;
+}
+
+.onboard-sheet td:nth-child(16) {
+  min-width: 340px;
+}
+
+.onboard-sheet td:nth-child(3) input,
+.onboard-sheet td:nth-child(4) input {
+  min-width: 200px;
+}
+
+.onboard-sheet td:nth-child(16) input {
+  min-width: 320px;
+}
+
+.onboard-urdu {
+  font-family: 'Noto Nastaliq Urdu', 'Amiri', serif;
+}
+
+.onboard-uncertain {
+  background: rgba(224, 162, 74, 0.08);
+}
+
+.onboard-saved {
+  opacity: 0.72;
+}
+
+.onboard-flag {
+  display: inline-block;
+  margin-top: 0.2rem;
+  color: #ffd19a;
+  font-size: 0.72rem;
+}
+
+.onboard-sheet tbody .onboard-actions-cell {
+  min-width: 220px;
+}
+
+.onboard-sheet thead .onboard-actions-cell {
+  min-width: 220px;
+}
+
+.onboard-actions {
+  display: flex;
+  gap: 0.35rem;
+  justify-content: flex-end;
+  align-items: center;
+}
+
+.onboard-actions .btn {
+  padding: 0.35rem 0.55rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+  background: #1c1c1c;
+  border: 1px solid var(--line);
+  color: var(--ink);
+}
+
+.onboard-actions .btn-primary {
+  background: linear-gradient(135deg, #e6c65c, #c9a227 45%, #8a6a12);
+  border-color: transparent;
+  color: #0a0a0a;
+}
+
 @supports not selector(::-webkit-scrollbar) {
   html,
   body,

@@ -21,6 +21,7 @@ import type {
   SessionUser,
   DayCloseSummary,
   OwnerReport,
+  OnboardingRow,
   ShopSettings,
   ShopTxn,
   StockMove,
@@ -92,6 +93,15 @@ function localizeApiError(message: string) {
       'Walk-in sale must be paid in full',
       'واک اِن سیل پوری ادا ہونی چاہیے',
     ],
+    'English name is required': ['English name is required', 'انگریزی نام لکھیں'],
+    'Urdu name is required': ['Urdu name is required', 'اردو نام لکھیں'],
+    'SKU is required': ['SKU is required', 'SKU لکھیں'],
+    'Quantity is required': ['Quantity is required', 'مقدار لکھیں'],
+    'Cost price is required': ['Cost price is required', 'لاگت لکھیں'],
+    'Sale price is required': ['Sale price is required', 'فروخت قیمت لکھیں'],
+    'SKU already used': ['SKU already used', 'یہ SKU پہلے سے ہے'],
+    'This product is already saved': ['This product is already saved', 'یہ پروڈکٹ پہلے محفوظ ہے'],
+    'Onboarding row not found': ['Onboarding row was not found', 'آن بورڈنگ لائن نہیں ملی'],
   };
   const pair = map[message];
   if (!pair) return message;
@@ -321,6 +331,35 @@ export async function drawAccountRequest(
     body: JSON.stringify(input),
   });
   return data.account;
+}
+
+export async function fetchOnboarding(): Promise<OnboardingRow[]> {
+  const data = await request<{ rows: OnboardingRow[] }>('/v1/onboarding');
+  return data.rows;
+}
+
+export async function createOnboardingRow(input: Partial<OnboardingRow>): Promise<OnboardingRow> {
+  const data = await request<{ row: OnboardingRow }>('/v1/onboarding', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return data.row;
+}
+
+export async function saveOnboardingRow(id: string, input: OnboardingRow): Promise<OnboardingRow> {
+  const data = await request<{ row: OnboardingRow }>(`/v1/onboarding/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return data.row;
+}
+
+export async function saveOnboardingProduct(id: string, input: OnboardingRow): Promise<OnboardingRow> {
+  const data = await request<{ row: OnboardingRow }>(`/v1/onboarding/${id}/save-product`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return data.row;
 }
 
 export async function fetchSettings(): Promise<ShopSettings> {

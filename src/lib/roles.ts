@@ -21,6 +21,7 @@ export function pathFeature(pathname: string): Feature | null {
   if (pathname.startsWith('/reports')) return 'reports';
   if (pathname.startsWith('/closing')) return 'closing';
   if (pathname.startsWith('/settings')) return 'settings';
+  if (pathname.startsWith('/onboarding')) return 'onboarding';
   return null;
 }
 

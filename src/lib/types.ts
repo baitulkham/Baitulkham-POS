@@ -28,7 +28,33 @@ export type Feature =
   | 'reports'
   | 'closing'
   | 'settings'
+  | 'onboarding'
   | 'roles';
+
+export type OnboardingStatus = 'PENDING' | 'SAVED';
+
+export interface OnboardingRow {
+  id: string;
+  sortOrder: number;
+  sourcePage: number;
+  name: string;
+  nameUr: string;
+  sku: string;
+  segment: Segment;
+  type: ProductType;
+  unit: string;
+  salePrice: number | null;
+  costPrice: number | null;
+  wholesalePrice: number | null;
+  qtyOnHand: number | null;
+  lowStockAt: number | null;
+  barcode: string;
+  sizeLabel: string;
+  note: string;
+  uncertain: boolean;
+  status: OnboardingStatus;
+  productId: string | null;
+}
 
 export interface ShopUser {
   id: string;

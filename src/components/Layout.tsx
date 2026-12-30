@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Boxes,
+  ClipboardList,
   Factory,
   FileText,
   Lock,
@@ -43,6 +44,7 @@ type NavKey =
   | 'reports'
   | 'closing'
   | 'settings'
+  | 'onboarding'
   | 'users';
 
 const links: {
@@ -67,6 +69,7 @@ const links: {
   { to: '/reports', icon: FileText, key: 'reports', feature: 'reports', group: 'navMoney' },
   { to: '/closing', icon: Lock, key: 'closing', feature: 'closing', group: 'navMoney' },
   { to: '/settings', icon: Settings, key: 'settings', feature: 'settings', group: 'navAdmin' },
+  { to: '/onboarding', icon: ClipboardList, key: 'onboarding', feature: 'onboarding', group: 'navAdmin' },
   { to: '/users', icon: Users, key: 'users', feature: 'users', group: 'navAdmin' },
 ];
 
