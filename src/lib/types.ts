@@ -40,8 +40,8 @@ export interface OnboardingRow {
   name: string;
   nameUr: string;
   sku: string;
-  segment: Segment;
-  type: ProductType;
+  segment: Segment | '';
+  type: ProductType | '';
   unit: string;
   salePrice: number | null;
   costPrice: number | null;

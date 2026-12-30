@@ -37,6 +37,9 @@ function readyToSave(row: Draft) {
     row.name.trim() &&
       row.nameUr.trim() &&
       row.sku.trim() &&
+      row.type &&
+      row.segment &&
+      row.unit.trim() &&
       row.qtyOnHand != null &&
       row.costPrice != null &&
       row.salePrice != null,
@@ -44,7 +47,7 @@ function readyToSave(row: Draft) {
 }
 
 export function Onboarding() {
-  const { dict, refreshShop } = useStore();
+  const { dict } = useStore();
   const [rows, setRows] = useState<Draft[]>([]);
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<'ALL' | 'PENDING' | 'SAVED'>('PENDING');
@@ -112,7 +115,6 @@ export function Onboarding() {
     try {
       const saved = await saveOnboardingProduct(row.id, row);
       replace(saved);
-      await refreshShop();
       setToast(dict.onboardingSavedOk);
     } catch (err) {
       setToast(err instanceof Error ? err.message : dict.apiError);
@@ -129,9 +131,9 @@ export function Onboarding() {
         name: '',
         nameUr: '',
         sku: '',
-        segment: 'PERFUME',
-        type: 'TRADE_ITEM',
-        unit: 'pcs',
+        segment: '',
+        type: '',
+        unit: '',
         note: '',
       });
       setRows((prev) => [...prev, row]);
@@ -261,8 +263,9 @@ export function Onboarding() {
                         <select
                           value={row.type}
                           disabled={locked}
-                          onChange={(e) => patch(row.id, { type: e.target.value as ProductType })}
+                          onChange={(e) => patch(row.id, { type: e.target.value as ProductType | '' })}
                         >
+                          <option value="">{dict.onboardingChoose}</option>
                           {TYPES.map((type) => (
                             <option key={type} value={type}>
                               {typeLabel(type)}
@@ -274,8 +277,9 @@ export function Onboarding() {
                         <select
                           value={row.segment}
                           disabled={locked}
-                          onChange={(e) => patch(row.id, { segment: e.target.value as Segment })}
+                          onChange={(e) => patch(row.id, { segment: e.target.value as Segment | '' })}
                         >
+                          <option value="">{dict.onboardingChoose}</option>
                           {SEGMENTS.map((segment) => (
                             <option key={segment} value={segment}>
                               {dict.segments[segment]}
